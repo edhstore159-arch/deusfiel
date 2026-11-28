@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import SocialConnections from "@/kenia/components/SocialConnections";
-import { Share2, ImageIcon, Wand2, CalendarClock, Sparkles, ArrowRight, BarChart3 } from "lucide-react";
+import { Sparkles, ArrowRight, BarChart3, CalendarClock } from "lucide-react";
 import { api } from "@/kenia/lib/api";
 import { Card } from "@/kenia/components/ui/card";
-import { Button } from "@/kenia/components/ui/button";
-import { Badge } from "@/kenia/components/ui/badge";
 
 export default function SocialConnect() {
   const [items, setItems] = useState([]);
@@ -69,9 +66,6 @@ export default function SocialConnect() {
       {/* Content */}
       <div className="flex-1 overflow-auto p-6">
         <div className="max-w-5xl mx-auto space-y-6">
-          {/* Connection dashboard */}
-          <SocialConnections />
-
           {/* Quick actions */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Link to="/app/creatives">
