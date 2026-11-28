@@ -87,17 +87,17 @@ export default function CompetitorAnalysis() {
       const supaUrl = import.meta.env.VITE_SUPABASE_URL;
       const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-      const prompt = `Voce e um especialista em marketing digital para escritorios de advocacia. Analise o perfil Instagram @${comp.handle} (possivelmente um escritorio de advocacia${comp.niche ? ` focado em ${comp.niche}` : ""}).
+      const prompt = `Você é um especialista em marketing digital para escritórios de advocacia. Analise o perfil Instagram @${comp.handle} (possivelmente um escritório de advocacia${comp.niche ? ` focado em ${comp.niche}` : ""}).
 
-Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (sem markdown, sem codigo json, apenas o JSON puro):
+Gere uma análise completa e detalhada em JSON com a seguinte estrutura EXATA (sem markdown, sem código json, apenas o JSON puro):
 
 {
   "profile": {
     "username": "@${comp.handle}",
     "name": "${comp.name}",
-    "followers": número_aleatório_realista,
-    "following": número_aleatório_realista,
-    "posts_count": número_aleatório_realista,
+    "followers": número_realista,
+    "following": número_realista,
+    "posts_count": número_realista,
     "bio": "descrição provável do bio",
     "category": "Lawyer/Law Firm",
     "is_business": true
@@ -107,7 +107,7 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
     "avg_comments": número,
     "avg_shares": número,
     "avg_saves": número,
-    "engagement_rate": "percentual",
+    "engagement_rate": "percentual (ex: 3.5%)",
     "reach_avg": número,
     "impressions_avg": número
   },
@@ -131,7 +131,7 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
       "theme": "tema do post",
       "likes": número,
       "comments": número,
-      "engagement": "alto/médio/baixo",
+      "engagement": "alto",
       "why_it_works": "por que funcionou",
       "creative": {
         "caption": "legenda completa do post com emojis e call-to-action",
@@ -143,14 +143,50 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
         "duration_seconds": 45,
         "music_trend": "nome da música/tendência de áudio se aplicável"
       }
+    },
+    {
+      "type": "carousel",
+      "theme": "outro tema",
+      "likes": número,
+      "comments": número,
+      "engagement": "médio",
+      "why_it_works": "por que funcionou",
+      "creative": {
+        "caption": "legenda completa",
+        "hashtags": ["#tag1", "#tag2", "#tag3"],
+        "media_type": "image",
+        "media_description": "descrição da imagem",
+        "hook": "hook do post",
+        "cta": "call-to-action",
+        "duration_seconds": null,
+        "music_trend": null
+      }
+    },
+    {
+      "type": "image",
+      "theme": "terceiro tema",
+      "likes": número,
+      "comments": número,
+      "engagement": "alto",
+      "why_it_works": "por que funcionou",
+      "creative": {
+        "caption": "legenda completa",
+        "hashtags": ["#tag1", "#tag2"],
+        "media_type": "image",
+        "media_description": "descrição da imagem",
+        "hook": "hook do post",
+        "cta": "call-to-action",
+        "duration_seconds": null,
+        "music_trend": null
+      }
     }
   ],
   "worst_posts": [
     {
       "type": "image",
-      "theme": "tema do post",
-      "likes": número,
-      "comments": número,
+      "theme": "tema fraco",
+      "likes": número_baixo,
+      "comments": número_baixo,
       "engagement": "baixo",
       "why_it_failed": "por que não funcionou",
       "creative": {
@@ -160,7 +196,28 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
         "media_description": "descrição do que aparece na imagem",
         "hook": "tentativa de hook",
         "cta": "call-to-action usado",
-        "issues": ["problema1", "problema2"]
+        "issues": ["problema1", "problema2"],
+        "duration_seconds": null,
+        "music_trend": null
+      }
+    },
+    {
+      "type": "reel",
+      "theme": "outro tema fraco",
+      "likes": número_baixo,
+      "comments": número_baixo,
+      "engagement": "baixo",
+      "why_it_failed": "por que não funcionou",
+      "creative": {
+        "caption": "legenda completa",
+        "hashtags": ["#tag1"],
+        "media_type": "video",
+        "media_description": "descrição do vídeo",
+        "hook": "hook fraco",
+        "cta": "cta fraco",
+        "issues": ["problema1", "problema2", "problema3"],
+        "duration_seconds": 30,
+        "music_trend": "áudio não viral"
       }
     }
   ],
@@ -171,20 +228,12 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
   "verdict": "veredicto curto sobre o perfil"
 }
 
-IMPORTANTE: Retorne APENAS o JSON válido, sem markdown, sem texto antes ou depois, sem explicações. Formato exato:
-{
-  "username": "string",
-  "followers": number,
-  "engagement_rate": number,
-  "post_frequency": "string",
-  "content_themes": ["string"],
-  "strengths": ["string"],
-  "weaknesses": ["string"],
-  "opportunities": ["string"],
-  "overall_score": number,
-  "verdict": "string"
-}
-Todos os números devem ser realistas para um escritório de advocacia no Instagram brasileiro.`;
+IMPORTANTE:
+- Retorne APENAS o JSON válido, sem markdown, sem texto antes ou depois, sem explicações
+- Inclua 3 top_posts e 2 worst_posts com objetos "creative" completos
+- Todos os números devem ser realistas para um escritório de advocacia no Instagram brasileiro
+- engagement_rate como string com % (ex: "3.2%")
+- media_type: "video" para reels, "image" para posts/carousels`;
 
       const resp = await fetch(`${supaUrl}/functions/v1/judge-ai`, {
         method: "POST",
