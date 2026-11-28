@@ -352,11 +352,12 @@ export default function JuizVirtual() {
     setImprovingPrompt(true);
     try {
       // First, get the current judge prompt for this area
+      const queryArea = area || "civel"; // Default to civel if no area selected
       const { data: promptData, error: promptError } = await supabase
         .from("agent_prompts")
         .select("prompt")
         .eq("agent_type", "judge")
-        .eq("area", area || "general")
+        .eq("area", queryArea)
         .single();
 
       const currentPrompt = promptData?.prompt || "Prompt padrão do Juiz Virtual";
@@ -370,7 +371,7 @@ export default function JuizVirtual() {
         body: {
           action: "improve_prompt",
           mode: "judge",
-          area: area || "general",
+          area: queryArea,
           current_prompt: currentPrompt,
           evaluation_summary: `Sentença gerada para: ${caseContext.slice(0, 500)}`,
           weaknesses: ["Pode melhorar fundamentação jurídica", "Adicionar mais citações de jurisprudência"],
