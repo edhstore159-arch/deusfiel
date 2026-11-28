@@ -24,6 +24,10 @@ import {
   FileCheck,
   Banknote,
   GraduationCap,
+  Sparkles,
+  Edit3,
+  Copy,
+  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/kenia/components/ui/button";
 import { Textarea } from "@/kenia/components/ui/textarea";
@@ -32,6 +36,7 @@ import { Badge } from "@/kenia/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/kenia/components/ui/tabs";
 import AutoImprovePanel from "@/kenia/components/AutoImprovePanel";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/judge-ai`;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -146,6 +151,14 @@ export default function JuizVirtual() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Improve sentence / Generate prompt states
+  const [improvingSentence, setImprovingSentence] = useState(false);
+  const [improvedSentence, setImprovedSentence] = useState<string | null>(null);
+  const [showImprovedSentence, setShowImprovedSentence] = useState(false);
+  const [improvingPrompt, setImprovingPrompt] = useState(false);
+  const [improvedPromptData, setImprovedPromptData] = useState<{ improved_prompt: string; changes?: any[]; reasoning?: string } | null>(null);
+  const [showImprovedPrompt, setShowImprovedPrompt] = useState(false);
 
   const changeModel = (m: string) => {
     setModel(m);
@@ -292,6 +305,96 @@ export default function JuizVirtual() {
       setMessages((prev) => prev.slice(0, -1));
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Improve the last assistant sentence/response using evaluate_and_correct
+  const improveSentence = async () => {
+    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!lastAssistantMsg || improvingSentence) return;
+
+    // Find the user message that prompted this response
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+    const caseContext = lastUserMsg?.content || "";
+
+    setImprovingSentence(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("training-ai", {
+        body: {
+          action: "evaluate_and_correct",
+          mode: "judge",
+          area,
+          case: caseContext,
+          response: lastAssistantMsg.content,
+        },
+      });
+
+      if (error) throw new Error(error.message);
+      if (data?.corrected_response) {
+        setImprovedSentence(data.corrected_response);
+        setShowImprovedSentence(true);
+        toast.success("Sentença melhorada gerada!");
+      } else {
+        toast.error("Não foi possível melhorar a sentença");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(`Erro ao melhorar sentença: ${msg}`);
+    } finally {
+      setImprovingSentence(false);
+    }
+  };
+
+  // Generate an improved prompt for the judge - fetch current prompt and improve it
+  const generatePrompt = async () => {
+    if (improvingPrompt) return;
+
+    setImprovingPrompt(true);
+    try {
+      // First, get the current judge prompt for this area
+      const { data: promptData, error: promptError } = await supabase
+        .from("agent_prompts")
+        .select("prompt")
+        .eq("agent_type", "judge")
+        .eq("area", area || "general")
+        .single();
+
+      const currentPrompt = promptData?.prompt || "Prompt padrão do Juiz Virtual";
+
+      // Call improve_prompt with the current prompt and basic evaluation context
+      const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
+      const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+      const caseContext = lastUserMsg?.content || "";
+
+      const { data, error } = await supabase.functions.invoke("training-ai", {
+        body: {
+          action: "improve_prompt",
+          mode: "judge",
+          area: area || "general",
+          current_prompt: currentPrompt,
+          evaluation_summary: `Sentença gerada para: ${caseContext.slice(0, 500)}`,
+          weaknesses: ["Pode melhorar fundamentação jurídica", "Adicionar mais citações de jurisprudência"],
+          tips: ["Usar artigos de lei específicos", "Estruturar em tópicos claros"],
+        },
+      });
+
+      if (error) throw new Error(error.message);
+      if (data?.improved_prompt) {
+        setImprovedPromptData({
+          improved_prompt: data.improved_prompt,
+          changes: data.changes || [],
+          reasoning: data.reasoning || "",
+        });
+        setShowImprovedPrompt(true);
+        toast.success("Prompt melhorado gerado!");
+      } else {
+        toast.error("Não foi possível gerar o prompt melhorado");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(`Erro ao gerar prompt: ${msg}`);
+    } finally {
+      setImprovingPrompt(false);
     }
   };
 
@@ -445,8 +548,44 @@ export default function JuizVirtual() {
               }`}
             >
               {m.role === "assistant" ? (
-                <div className="prose prose-sm dark:prose-invert max-w-none">
-                  <ReactMarkdown>{m.content || "…"}</ReactMarkdown>
+                <div className="space-y-2">
+                  <div className="prose prose-sm dark:prose-invert max-w-none">
+                    <ReactMarkdown>{m.content || "…"}</ReactMarkdown>
+                  </div>
+                  {/* Action buttons for assistant messages */}
+                  <div className="flex items-center gap-2 pt-1 border-t border-border/50">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={improveSentence}
+                      disabled={improvingSentence || loading}
+                      className="h-7 text-xs gap-1"
+                      title="Melhorar esta sentença com IA"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Melhorar sentença</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={generatePrompt}
+                      disabled={improvingPrompt || loading}
+                      className="h-7 text-xs gap-1"
+                      title="Gerar prompt melhorado para o Juiz"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Gerar prompt</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigator.clipboard.writeText(m.content || "").then(() => toast.success("Copiado!"))}
+                      className="h-7 text-xs gap-1 ml-auto"
+                      title="Copiar resposta"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -470,6 +609,106 @@ export default function JuizVirtual() {
           </div>
         ))}
       </Card>
+
+      {/* Improved Sentence Modal */}
+      {showImprovedSentence && improvedSentence && (
+        <Card className="border-primary/50 shadow-lg">
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                <Sparkles className="h-4 w-4" />
+                Sentença Melhorada
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { setShowImprovedSentence(false); setImprovedSentence(null); }}
+                className="h-7 w-7"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="prose prose-sm dark:prose-invert max-w-none bg-muted/30 rounded-lg p-3">
+              {improvedSentence}
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => navigator.clipboard.writeText(improvedSentence).then(() => toast.success("Copiado!"))}
+                className="flex-1"
+              >
+                <Copy className="h-4 w-4 mr-1" /> Copiar sentença melhorada
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setShowImprovedSentence(false); setImprovedSentence(null); }}
+              >
+                Fechar
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Improved Prompt Modal */}
+      {showImprovedPrompt && improvedPromptData && (
+        <Card className="border-amber-200 shadow-lg">
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+                <Sparkles className="h-4 w-4" />
+                Prompt Melhorado para o Juiz
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { setShowImprovedPrompt(false); setImprovedPromptData(null); }}
+                className="h-7 w-7"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            {improvedPromptData.changes?.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-amber-700">Principais melhorias:</p>
+                {improvedPromptData.changes.map((c, i) => (
+                  <div key={i} className="p-2 rounded bg-amber-50 border border-amber-200 text-xs">
+                    <div className="text-red-600 line-through">{c.original?.slice(0, 100)}...</div>
+                    <div className="text-green-600">{c.corrected?.slice(0, 100)}...</div>
+                    <div className="text-[10px] text-amber-600 italic mt-0.5">{c.reason}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {improvedPromptData.reasoning && (
+              <div className="p-2 rounded bg-amber-50 border border-amber-200">
+                <p className="text-[10px] font-medium text-amber-700 mb-1">Raciocínio:</p>
+                <p className="text-xs text-amber-800 italic">{improvedPromptData.reasoning}</p>
+              </div>
+            )}
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 max-h-60 overflow-y-auto">
+              <pre className="text-[10px] whitespace-pre-wrap font-mono">{improvedPromptData.improved_prompt}</pre>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => navigator.clipboard.writeText(improvedPromptData.improved_prompt).then(() => toast.success("Prompt copiado!"))}
+                className="flex-1"
+              >
+                <Copy className="h-4 w-4 mr-1" /> Copiar prompt
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setShowImprovedPrompt(false); setImprovedPromptData(null); }}
+              >
+                Fechar
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Attachments preview */}
       {attachments.length > 0 && (
