@@ -607,6 +607,7 @@ function PostsRanking({ posts, type }) {
 
   const [generatingImage, setGeneratingImage] = useState<string | null>(null);
   const [generatedImages, setGeneratedImages] = useState<Record<string, string>>({});
+  const [openCreative, setOpenCreative] = useState<Record<number, boolean>>({});
 
   const handleCopy = (text, label) => {
     navigator.clipboard.writeText(text).then(() => toast.success(`${label} copiado!`));
@@ -710,6 +711,7 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
       {posts.map((p, i) => {
         const creative = p.creative || {};
         const isVideo = creative.media_type === 'video';
+        const isOpen = openCreative[i] || false;
         return (
           <div
             key={i}
@@ -741,14 +743,17 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
               </div>
             </div>
 
-            {/* Creative Content - Collapsible */}
+            {/* Creative Content - Collapsible (using button + state like CollapsibleSection) */}
             <div className="p-3 space-y-3">
-              <details className="group">
-                <summary className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-nude-700 hover:text-nude-900">
-                  <span>{isVideo ? <Video className="w-3.5 h-3.5" /> : <Image className="w-3.5 h-3.5" />}</span>
-                  <span>Ver criativo completo para clonar</span>
-                  <span className="ml-auto text-nude-400">▼</span>
-                </summary>
+              <button
+                onClick={() => setOpenCreative(prev => ({ ...prev, [i]: !prev[i] }))}
+                className="w-full flex items-center gap-2 text-left px-2 py-2 rounded hover:bg-nude-100 transition-colors"
+              >
+                <span>{isVideo ? <Video className="w-3.5 h-3.5" /> : <Image className="w-3.5 h-3.5" />}</span>
+                <span className="text-xs font-semibold text-nude-700">Ver criativo completo para clonar</span>
+                <span className="ml-auto text-nude-400">{isOpen ? '−' : '+'}</span>
+              </button>
+              {isOpen && (
                 <div className="mt-3 space-y-3 pt-3 border-t border-nude-200">
 
                   {/* Media Description + Generated Image */}
@@ -948,7 +953,7 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
                   </div>
 
                 </div>
-              </details>
+              )}
             </div>
           </div>
         );
