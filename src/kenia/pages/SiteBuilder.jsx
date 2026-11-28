@@ -554,30 +554,283 @@ ${paragraphs}
 </html>`;
 }
 
-const DEFAULT_CSS = `:root { --accent: #2563eb; --accent2: #7c3aed; --ink: #0f172a; --muted: #64748b; --bg: #f8fafc; --card: #ffffff; --radius: 16px; }
-* { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; -webkit-font-smoothing: antialiased; }
-h1, h2, h3 { color: var(--ink); line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; }
-h1 { font-size: clamp(2rem, 5vw, 3.2rem); background: linear-gradient(135deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 1rem; }
-h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); margin-bottom: 1rem; }
-button, .btn { cursor: pointer; border: none; border-radius: 999px; padding: 12px 26px; font-size: 1rem; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 8px 24px rgba(37,99,235,.3); transition: all .25s ease; }
-button:hover, .btn:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(37,99,235,.45); }
-a { color: var(--accent); text-decoration: none; }
-img { max-width: 100%; height: auto; border-radius: var(--radius); }
-.container { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
-section { padding: 90px 24px; }
-.card, [class*="card"] { background: var(--card); border: 1px solid #e2e8f0; border-radius: var(--radius); padding: 28px; box-shadow: 0 4px 20px rgba(2,6,23,.06); transition: all .3s ease; }
-.card:hover, [class*="card"]:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(2,6,23,.12); }
-nav, header { background: rgba(255,255,255,.8); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid rgba(226,232,240,.7); position: sticky; top: 0; z-index: 50; }
-nav a, header a { font-weight: 600; padding: 8px 14px; border-radius: 8px; transition: background .2s; }
-nav a:hover, header a:hover { background: rgba(37,99,235,.08); }
-.hero { display: grid; place-items: center; text-align: center; min-height: 78vh; padding: 60px 24px; background: radial-gradient(ellipse 60% 50% at 50% 0%, rgba(37,99,235,.12), transparent), linear-gradient(180deg, #fdfdff, var(--bg)); }
-.hero p { font-size: 1.15rem; color: var(--muted); max-width: 640px; margin: 0 auto 2rem; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
-.hero, section > * { animation: fadeUp .6s ease both; }
-@media (max-width: 768px) { section { padding: 56px 18px; } .hero { min-height: auto; padding: 64px 20px; } }`;
+const DEFAULT_CSS = `:root {
+  --primary: #1e3a8a;
+  --primary-light: #3b82f6;
+  --primary-dark: #1e40af;
+  --secondary: #065f46;
+  --secondary-light: #10b981;
+  --accent: #f59e0b;
+  --accent-light: #fbbf24;
+  --ink: #0f172a;
+  --ink-light: #334155;
+  --muted: #64748b;
+  --muted-light: #94a3b8;
+  --bg: #f8fafc;
+  --bg-alt: #f1f5f9;
+  --card: #ffffff;
+  --card-hover: #f8fafc;
+  --border: #e2e8f0;
+  --border-light: #f1f5f9;
+  --shadow-sm: 0 1px 2px rgba(15,23,42,.05);
+  --shadow: 0 4px 12px rgba(15,23,42,.08);
+  --shadow-md: 0 8px 24px rgba(15,23,42,.1);
+  --shadow-lg: 0 20px 40px rgba(15,23,42,.12);
+  --shadow-xl: 0 32px 64px rgba(15,23,42,.15);
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-full: 999px;
+  --transition: all .3s cubic-bezier(.4,0,.2,1);
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: var(--primary-light); color: #fff; }
+
+/* Typography */
+h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); color: var(--ink); line-height: 1.15; font-weight: 800; letter-spacing: -0.025em; }
+h1 { font-size: clamp(2.5rem, 6vw, 4rem); background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 1.25rem; letter-spacing: -0.03em; }
+h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); margin-bottom: 1rem; }
+h3 { font-size: clamp(1.25rem, 2.5vw, 1.5rem); margin-bottom: .75rem; }
+p { color: var(--ink-light); margin-bottom: 1rem; font-size: 1.0625rem; }
+.lead { font-size: 1.25rem; color: var(--muted); font-weight: 400; max-width: 720px; margin: 0 auto 2rem; }
+
+/* Links */
+a { color: var(--primary); text-decoration: none; transition: color .2s; }
+a:hover { color: var(--primary-dark); text-decoration: underline; }
+
+/* Buttons */
+.btn, button, [class*="btn"], [class*="button"], [class*="cta"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 14px 32px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  color: #fff;
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  box-shadow: var(--shadow);
+  transition: var(--transition);
+  white-space: nowrap;
+}
+.btn:hover, button:hover, [class*="btn"]:hover, [class*="button"]:hover, [class*="cta"]:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  text-decoration: none;
+  color: #fff;
+}
+.btn:active, button:active { transform: translateY(0); box-shadow: var(--shadow-sm); }
+.btn-secondary { background: linear-gradient(135deg, var(--secondary), var(--secondary-light)); box-shadow: 0 8px 24px rgba(16,185,129,.3); }
+.btn-secondary:hover { background: linear-gradient(135deg, var(--secondary-light), var(--secondary)); box-shadow: 0 12px 32px rgba(16,185,129,.45); }
+.btn-outline { background: transparent; border: 2px solid var(--primary); color: var(--primary); box-shadow: none; }
+.btn-outline:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-accent { background: linear-gradient(135deg, var(--accent), #f97316); box-shadow: 0 8px 24px rgba(245,158,11,.3); }
+.btn-accent:hover { background: linear-gradient(135deg, #f97316, var(--accent)); box-shadow: 0 12px 32px rgba(245,158,11,.45); }
+.btn-lg { padding: 18px 40px; font-size: 1.125rem; }
+.btn-sm { padding: 10px 22px; font-size: .875rem; }
+
+/* Focus states */
+:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 3px; border-radius: 4px; }
+
+/* Images */
+img, video, picture { max-width: 100%; height: auto; display: block; }
+img { border-radius: var(--radius); object-fit: cover; }
+figure { margin: 2rem auto; text-align: center; max-width: 100%; }
+figcaption { font-size: .875rem; color: var(--muted); margin-top: .75rem; }
+
+/* Container */
+.container, .wrapper, .inner, [class*="container"] {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+  width: 100%;
+}
+
+/* Sections */
+section, .section { padding: 100px 24px; }
+section + section { border-top: 1px solid var(--border-light); }
+
+/* Cards */
+.card, [class*="card"] {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px;
+  box-shadow: var(--shadow);
+  transition: var(--transition);
+}
+.card:hover, [class*="card"]:hover {
+  transform: translateY(-8px);
+  box-shadow: var(--shadow-xl);
+  border-color: var(--primary-light);
+}
+
+/* Navigation */
+nav, header, .navbar, .menu, [class*="nav"] {
+  background: rgba(255,255,255,.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+nav a, header a, .navbar a {
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  transition: all .2s;
+  color: var(--ink);
+}
+nav a:hover, header a:hover, .navbar a:hover {
+  background: var(--bg-alt);
+  color: var(--primary);
+  text-decoration: none;
+}
+
+/* Hero */
+.hero, [class*="hero"] {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  min-height: 85vh;
+  padding: 80px 24px;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(30,58,138,.12), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 80% 100%, rgba(6,95,70,.08), transparent 60%),
+    linear-gradient(180deg, #fdfdff 0%, var(--bg) 100%);
+}
+.hero .container { position: relative; z-index: 1; }
+.hero .lead { color: var(--muted); max-width: 720px; margin: 1.5rem auto 2.5rem; }
+.hero .btn-group { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: .5rem; }
+
+/* Grid utilities */
+.grid { display: grid; gap: 28px; }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.grid-4 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+/* Badges */
+.badge, [class*="badge"] {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem 1rem;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Stats */
+.stat { text-align: center; padding: 1.5rem; }
+.stat-value { font-size: clamp(2.5rem, 5vw, 3.5rem); font-weight: 900; background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; line-height: 1; }
+.stat-label { font-size: .875rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: .5rem; }
+
+/* Forms */
+input, select, textarea {
+  width: 100%;
+  padding: 14px 18px;
+  font-size: 1rem;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  transition: var(--transition);
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(30,58,138,.12);
+}
+label { display: block; font-weight: 600; margin-bottom: .5rem; color: var(--ink); }
+.form-group { margin-bottom: 1.5rem; }
+
+/* Footer */
+footer, .footer {
+  background: var(--ink);
+  color: var(--muted-light);
+  padding: 80px 24px 40px;
+}
+footer a, .footer a { color: var(--muted-light); }
+footer a:hover, .footer a:hover { color: #fff; }
+
+/* Animations */
+@keyframes fadeUp { from { opacity: 0; transform: translateY(32px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideInRight { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.hero, section > *, .card, .stat, nav, footer {
+  animation: fadeUp .7s cubic-bezier(.16,1,.3,1) both;
+}
+section:nth-child(1) * { animation-delay: 0ms; }
+section:nth-child(2) * { animation-delay: 80ms; }
+section:nth-child(3) * { animation-delay: 160ms; }
+section:nth-child(4) * { animation-delay: 240ms; }
+section:nth-child(5) * { animation-delay: 320ms; }
+
+/* Scroll reveal */
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
+.reveal.visible { opacity: 1; transform: none; }
+
+/* Utility */
+.text-center { text-align: center; }
+.text-gradient { background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+/* Responsive */
+@media (max-width: 1024px) {
+  section { padding: 80px 20px; }
+  .container { padding: 0 20px; }
+  .hero { min-height: 75vh; padding: 60px 20px; }
+  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); }
+}
+@media (max-width: 768px) {
+  section { padding: 64px 16px; }
+  .container { padding: 0 16px; }
+  .hero { min-height: auto; padding: 72px 16px; }
+  .btn, button { padding: 14px 28px; font-size: 1rem; }
+  .btn-lg { padding: 16px 32px; font-size: 1rem; }
+  .grid { gap: 20px; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  nav, header, .navbar { flex-wrap: wrap; gap: 8px; }
+  .hero .btn-group { flex-direction: column; align-items: center; }
+  .hero .btn-group .btn { width: 100%; max-width: 320px; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
+  h2 { font-size: clamp(1.5rem, 6vw, 2rem); }
+  .card, [class*="card"] { padding: 24px; }
+  .btn, button { padding: 12px 24px; font-size: .9375rem; }
+  .stat-value { font-size: clamp(2rem, 8vw, 2.5rem); }
+}`;
 
 const stripThemeBlock = (css) => {
 	const idx = String(css || "").indexOf("/* TEMA:");
@@ -845,6 +1098,974 @@ const postProcessFile = (name, content) => {
 		return ensureResponsiveCss(ensureImageCenteringCss(content));
 	return content;
 };
+
+// Fallback generator - creates a beautiful professional site when all AI providers fail
+const generateFallbackSite = (prompt = "") => {
+	const isLawFirm = /advocacia|escrit[oó]rio|advogad|jur[íi]dico|lei|legal|direito/i.test(prompt);
+	const isMedical = /cl[íi]nica|m[ée]dico|sa[úu]de|hospital|dentista|fisioterapia|psicologia/i.test(prompt);
+	const isTech = /tech|software|app|startup|saas|tecnologia|desenvolvimento|programa/i.test(prompt);
+	const isEcommerce = /loja|ecommerce|e-commerce|shop|produto|venda|marketplace/i.test(prompt);
+	const isCreative = /design|ag[êe]ncia|criativo|portfolio|fotografia|arquitetura|interior/i.test(prompt);
+	const isRestaurant = /restaurante|caf[ée]|bar|padaria|delivery|comida|gastronomia/i.test(prompt);
+	const isEducation = /curso|escola|faculdade|universidade|educação|ensino|treinamento/i.test(prompt);
+	const isPersonal = /pessoal|meu site|portf[oó]lio|blog|sobre mim|freelancer/i.test(prompt);
+
+	// Determine site type and colors
+	let primary = "#1e3a8a", secondary = "#065f46", accent = "#f59e0b";
+	let fontDisplay = "'Inter', 'Segoe UI', system-ui, sans-serif";
+	let fontBody = "'Inter', 'Segoe UI', system-ui, sans-serif";
+	let heroTitle = "Transforme sua Presença Digital";
+	let heroSubtitle = "Criamos experiências web modernas, rápidas e que convertem.";
+	let sections = [];
+	let ctaText = "Começar Agora";
+	let ctaSecondary = "Ver Projetos";
+	let companyName = "Sua Empresa";
+	let companyTagline = "Excelência em cada detalhe";
+
+	if (isLawFirm) {
+		primary = "#1e3a8a"; secondary = "#1e40af"; accent = "#d4af37";
+		fontDisplay = "'Playfair Display', Georgia, serif"; fontBody = "'Inter', system-ui, sans-serif";
+		heroTitle = "Advocacia de Excelência";
+		heroSubtitle = "Protegemos seus direitos com ética, transparência e resultados comprovados.";
+		ctaText = "Agendar Consulta"; ctaSecondary = "Nossos Serviços";
+		companyName = "Kênia Garcia Advocacia"; companyTagline = "Seu direito, nossa missão";
+		sections = [
+			{ id: "servicos", title: "Áreas de Atuação", icon: "⚖️",
+				items: [
+					{ title: "Direito Civil", desc: "Contratos, responsabilidade civil, indenizações e obrigações." },
+					{ title: "Direito de Família", desc: "Divórcio, guarda, pensão, inventários e adoção." },
+					{ title: "Direito Trabalhista", desc: "Rescisões, assédio, horas extras, estabilidade e acidentes." },
+					{ title: "Direito Imobiliário", desc: "Contratos de compra e venda, usucapião, locação e condomínio." },
+					{ title: "Direito do Consumidor", desc: "Práticas abusivas, vícios de produto, cobrança indevida." },
+					{ title: "Direito Empresarial", desc: "Contratos societários, recuperação judicial, compliance." }
+				]
+			},
+			{ id: "sobre", title: "Por Que Nos Escolher", icon: "🏆",
+				items: [
+					{ title: "Experiência Comprovada", desc: "Mais de 15 anos defendendo clientes com excelência." },
+					{ title: "Atendimento Humanizado", desc: "Escutamos sua história e criamos a estratégia ideal." },
+					{ title: "Transparência Total", desc: "Honorários claros, sem surpresas, comunicação constante." },
+					{ title: "Resultados Reais", desc: "Centenas de casos resolvidos com êxito comprovado." }
+				]
+			},
+			{ id: "equipe", title: "Nossa Equipe", icon: "👥",
+				items: [
+					{ title: "Dra. Kênia Garcia", role: "Sócia Fundadora", desc: "Especialista em Direito Civil e Família. OAB/SP 123.456" },
+					{ title: "Dr. Roberto Silva", role: "Sócio Trabalhista", desc: "Mestre em Direito do Trabalho. OAB/SP 234.567" },
+					{ title: "Dra. Amanda Costa", role: "Associada Imobiliária", desc: "Pós-graduada em Direito Notarial. OAB/SP 345.678" },
+					{ title: "Dr. Felipe Santos", role: "Associado Empresarial", desc: "Especialista em Contratos e M&A. OAB/SP 456.789" }
+				]
+			},
+			{ id: "depoimentos", title: "O Que Dizem Nossos Clientes", icon: "⭐",
+				items: [
+					{ title: "Maria S.", desc: "Profissionalismo impecável. Resolveram meu caso de família com sensibilidade e rapidez. Recomendo de olhos fechados!", rating: 5 },
+					{ title: "João P.", desc: "Equipe brilhante no direito trabalhista. Consegui todos os meus direitos. Atendimento humanizado e transparente.", rating: 5 },
+					{ title: "Ana L.", desc: "Contrato imobiliário complexo feito com maestria. Evitaram problemas futuros. Excelente custo-benefício.", rating: 5 }
+				]
+			},
+			{ id: "contato", title: "Fale Conosco", icon: "📞",
+				items: [
+					{ title: "São Paulo - SP", desc: "Av. Paulista, 1000 - Conj. 1200\nBela Vista - CEP 01310-100" },
+					{ title: "Telefone", desc: "(11) 3000-0000\nWhatsApp: (11) 99999-0000" },
+					{ title: "E-mail", desc: "contato@keniagarcia.adv.br\nAtendimento: Seg-Sex 9h-18h" }
+				]
+			}
+		];
+	} else if (isMedical) {
+		primary = "#059669"; secondary = "#047857"; accent = "#f59e0b";
+		heroTitle = "Cuidado que Transforma Vidas";
+		heroSubtitle = "Excelência médica com humanização e tecnologia de ponta para sua saúde.";
+		ctaText = "Agendar Consulta"; ctaSecondary = "Nossos Serviços";
+		companyName = "Clínica Vida Plena"; companyTagline = "Sua saúde em boas mãos";
+		sections = [
+			{ id: "especialidades", title: "Especialidades", icon: "🏥",
+				items: [
+					{ title: "Clínica Geral", desc: "Check-ups, prevenção, diagnóstico precoce e acompanhamento." },
+					{ title: "Cardiologia", desc: "Prevenção e tratamento de doenças do coração." },
+					{ title: "Dermatologia", desc: "Cuidados com a pele, estética e procedimentos." },
+					{ title: "Ortopedia", desc: "Lesões esportivas, coluna, joelho e reabilitação." },
+					{ title: "Ginecologia", desc: "Saúde da mulher em todas as fases da vida." },
+					{ title: "Pediatria", desc: "Cuidado integral para bebês, crianças e adolescentes." }
+				]
+			},
+			{ id: "diferenciais", title: "Nossos Diferenciais", icon: "✨",
+				items: [
+					{ title: "Corpo Clínico de Elite", desc: "Médicos titulados pelas melhores instituições do país." },
+					{ title: "Tecnologia Avançada", desc: "Exames de imagem e laboratoriais de última geração." },
+					{ title: "Atendimento Humanizado", desc: "Tempo de consulta adequado, escuta ativa e acolhimento." },
+					{ title: "Localização Privilegiada", desc: "Fácil acesso, estacionamento e ambiente acolhedor." }
+				]
+			},
+			{ id: "equipe", title: "Corpo Clínico", icon: "👨‍⚕️",
+				items: [
+					{ title: "Dr. Carlos Mendes", role: "Diretor Clínico / Cardiologista", desc: "CRM 123456 | 20 anos de experiência" },
+					{ title: "Dra. Patricia Lima", role: "Dermatologista", desc: "CRM 234567 | Especialista em estética" },
+					{ title: "Dr. Rafael Torres", role: "Ortopedista", desc: "CRM 345678 | Cirurgia de joelho e quadril" },
+					{ title: "Dra. Juliana Alves", role: "Ginecologista", desc: "CRM 456789 | Obstetrícia de alto risco" }
+				]
+			},
+			{ id: "contato", title: "Agende sua Consulta", icon: "📅",
+				items: [
+					{ title: "Endereço", desc: "Rua das Flores, 500 - Jardim Paulista\nSão Paulo - SP | CEP 01453-000" },
+					{ title: "Telefones", desc: "(11) 4000-0000\nWhatsApp: (11) 98888-0000" },
+					{ title: "Horários", desc: "Seg-Sex: 7h-20h | Sáb: 8h-14h\nPlantão 24h para emergências" }
+				]
+			}
+		];
+	} else if (isTech) {
+		primary = "#7c3aed"; secondary = "#5b21b6"; accent = "#22d3ee";
+		fontDisplay = "'Space Grotesk', 'Inter', sans-serif";
+		heroTitle = "Tecnologia que Impulsiona Negócios";
+		heroSubtitle = "Desenvolvemos soluções digitais escaláveis, seguras e com design excepcional.";
+		ctaText = "Iniciar Projeto"; ctaSecondary = "Ver Cases";
+		companyName = "TechFlow Solutions"; companyTagline = "Code. Create. Scale.";
+		sections = [
+			{ id: "servicos", title: "O Que Fazemos", icon: "💻",
+				items: [
+					{ title: "Desenvolvimento Web", desc: "React, Next.js, TypeScript — apps rápidas e SEO-friendly." },
+					{ title: "Apps Mobile", desc: "React Native, Flutter — iOS e Android nativos." },
+					{ title: "Backend & APIs", desc: "Node.js, Python, Go — arquitetura serverless e microsserviços." },
+					{ title: "DevOps & Cloud", desc: "AWS, Vercel, Kubernetes — CI/CD, observabilidade, segurança." },
+					{ title: "UI/UX Design", desc: "Design systems, prototipação, testes de usabilidade." },
+					{ title: "IA & Machine Learning", desc: "LLMs, RAG, embeddings, automação inteligente." }
+				]
+			},
+			{ id: "tech-stack", title: "Stack Tecnológica", icon: "⚙️",
+				items: [
+					{ title: "Frontend", desc: "React 18, Next.js 14, TypeScript, Tailwind, Framer Motion" },
+					{ title: "Backend", desc: "Node.js, tRPC, Prisma, PostgreSQL, Redis" },
+					{ title: "Mobile", desc: "React Native, Expo, EAS Build" },
+					{ title: "Infra", desc: "Vercel, AWS, Docker, GitHub Actions, Datadog" }
+				]
+			},
+			{ id: "cases", title: "Cases de Sucesso", icon: "🚀",
+				items: [
+					{ title: "Fintech SaaS", desc: "Plataforma de pagamentos B2B — 10k+ transações/dia, 99.99% uptime" },
+					{ title: "E-commerce Headless", desc: "Next.js + Shopify — +300% conversão, Core Web Vitals 98+" },
+					{ title: "App Saúde", desc: "React Native — 500k downloads, 4.8★ store rating" },
+					{ title: "Dashboard Analytics", desc: "Real-time data viz — 50+ integrações, sub-second queries" }
+				]
+			},
+			{ id: "processo", title: "Nosso Processo", icon: "🔄",
+				items: [
+					{ title: "1. Discovery", desc: "Entendemos seu negócio, usuários e objetivos técnicos." },
+					{ title: "2. Architecture", desc: "Definimos stack, arquitetura, data model e APIs." },
+					{ title: "3. Design & Prototype", desc: "UI kit, design system, fluxos validados com usuários." },
+					{ title: "4. Development", desc: "Sprints quinzenais, code review, testes automatizados." },
+					{ title: "5. Launch & Scale", desc: "Deploy zero-downtime, monitoramento, evolução contínua." }
+				]
+			},
+			{ id: "contato", title: "Vamos Conversar?", icon: "💬",
+				items: [
+					{ title: "E-mail", desc: "oi@techflow.dev\nResposta em até 4h úteis" },
+					{ title: "Agendar Call", desc: "Calendly: cal.com/techflow\nDiscovery call de 30min grátis" },
+					{ title: "Localização", desc: "Remoto-first | Hubs: SP, RJ, POA\nTime zone: BRT (UTC-3)" }
+				]
+			}
+		];
+	} else if (isEcommerce) {
+		primary = "#ea580c"; secondary = "#c2410c"; accent = "#fbbf24";
+		heroTitle = "Sua Loja Online de Sucesso";
+		heroSubtitle = "Plataforma completa para vender mais: design que converte, gestão simples, escala ilimitada.";
+		ctaText = "Começar a Vender"; ctaSecondary = "Ver Demo";
+		companyName = "ShopMax"; companyTagline = "Venda online sem complicação";
+		sections = [
+			{ id: "produtos", title: "Produtos em Destaque", icon: "🛍️",
+				items: [
+					{ title: "Produto Premium", desc: "R$ 299,00 — Frete grátis | 4.9★ (128 avaliações)" },
+					{ title: "Kit Completo", desc: "R$ 499,00 — 3x sem juros | Best-seller do mês" },
+					{ title: "Lançamento Exclusivo", desc: "R$ 199,00 — Edição limitada | Estoque baixo" },
+					{ title: "Básicos Essenciais", desc: "A partir de R$ 49,00 — Qualidade premium, preço justo" }
+				]
+			},
+			{ id: "beneficios", title: "Por Que Escolher a ShopMax", icon: "✅",
+				items: [
+					{ title: "Checkout em 1 Clique", desc: "Reduz abandono de carrinho em até 35%." },
+					{ title: "Gestão Unificada", desc: "Estoque, pedidos, clientes e financeiro em um lugar." },
+					{ title: "Marketing Integrado", desc: "E-mail, WhatsApp, recuperação de carrinho, pixels." },
+					{ title: "Suporte 24/7", desc: "Equipe especializada sempre disponível para você." }
+				]
+			},
+			{ id: "depoimentos", title: "Lojistas que Confiam", icon: "⭐",
+				items: [
+					{ title: "Carlos M.", desc: "Migramos de outra plataforma e as vendas dobraram no primeiro mês. Suporte incrível!", rating: 5 },
+					{ title: "Fernanda R.", desc: "Fácil de usar, bonito e converte. O checkout transparente fez toda diferença.", rating: 5 },
+					{ title: "Ricardo S.", desc: "Integração com ERPs nativa. Economizamos 20h/semana em processos manuais.", rating: 5 }
+				]
+			},
+			{ id: "contato", title: "Comece Hoje", icon: "🚀",
+				items: [
+					{ title: "Teste Grátis 14 Dias", desc: "Sem cartão de crédito. Cancele quando quiser." },
+					{ title: "WhatsApp Comercial", desc: "(11) 97777-0000\nAtendimento especializado" },
+					{ title: "E-mail", desc: "vendas@shopmax.com.br\nResposta em até 2h" }
+				]
+			}
+		];
+	} else if (isCreative) {
+		primary = "#0f172a"; secondary = "#1e293b"; accent = "#f59e0b";
+		fontDisplay = "'Playfair Display', Georgia, serif"; fontBody = "'Inter', system-ui, sans-serif";
+		heroTitle = "Design que Inspira e Converte";
+		heroSubtitle = "Transformamos ideias em experiências visuais memoráveis. Da identidade à interface.";
+		ctaText = "Ver Portfólio"; ctaSecondary = "Falar com Especialista";
+		companyName = "Studio Criativo"; companyTagline = "Beleza com propósito";
+		sections = [
+			{ id: "portfolio", title: "Projetos Recentes", icon: "🎨",
+				items: [
+					{ title: "Rebranding TechCorp", desc: "Identidade visual completa + design system + site institucional" },
+					{ title: "App Mobile Finanças", desc: "UX research, UI design, protótipo navegável, design system" },
+					{ title: "Campanha Moda Sustentável", desc: "Conceito criativo, key visual, assets para social + OOH" },
+					{ title: "Editorial Arquitetura", desc: "Layout editorial, tipografia, tratamento de imagem, impressão" }
+				]
+			},
+			{ id: "servicos", title: "Nossos Serviços", icon: "✨",
+				items: [
+					{ title: "Branding & Identidade", desc: "Naming, logo, paleta, tipografia, manual de marca, aplicações." },
+					{ title: "UI/UX Digital", desc: "Sites, apps, dashboards, design systems, acessibilidade WCAG." },
+					{ title: "Motion & 3D", desc: "Animações Lottie, 3D para web, microinterações, vídeo." },
+					{ title: "Print & Editorial", desc: "Catálogos, revistas, embalagens, sinalização, papelaria." }
+				]
+			},
+			{ id: "processo", title: "Como Trabalhamos", icon: "🔄",
+				items: [
+					{ title: "Briefing Profundo", desc: "Imersão no negócio, público, concorrentes e objetivos." },
+					{ title: "Pesquisa & Estratégia", desc: "Benchmark, moodboards, arquitetura da informação." },
+					{ title: "Conceito & Design", desc: "Múltiplas direções, refinamento, validação com stakeholders." },
+					{ title: "Entrega & Evolução", desc: "Assets organizados, guidelines, suporte pós-entrega." }
+				]
+			},
+			{ id: "contato", title: "Vamos Criar Juntos?", icon: "🤝",
+				items: [
+					{ title: "E-mail", desc: "ola@studiocriativo.com\nBriefing inicial sem compromisso" },
+					{ title: "Instagram", desc: "@studiocriativo\nProcesso e bastidores diários" },
+					{ title: "Localização", desc: "Vila Madalena, São Paulo - SP\nAtendimento remoto para todo Brasil" }
+				]
+			}
+		];
+	} else if (isRestaurant) {
+		primary = "#9a3412"; secondary = "#7c2d12"; accent = "#f59e0b";
+		fontDisplay = "'Playfair Display', Georgia, serif"; fontBody = "'Inter', system-ui, sans-serif";
+		heroTitle = "Sabores que Contam Histórias";
+		heroSubtitle = "Gastronomia autoral com ingredientes locais, técnicas refinadas e hospitalidade genuína.";
+		ctaText = "Reservar Mesa"; ctaSecondary = "Ver Cardápio";
+		companyName = "Sabor & Arte"; companyTagline = "Experiências gastronômicas únicas";
+		sections = [
+			{ id: "cardapio", title: "Nosso Cardápio", icon: "🍽️",
+				items: [
+					{ title: "Entradas", desc: "Carpaccio de wagyu | Tartare de salmão | Burrata com tomates assados" },
+					{ title: "Pratos Principais", desc: "Risoto de cogumelos | Filé com molho de vinho | Peixe do dia" },
+					{ title: "Sobremesas", desc: "Petit gateau | Tiramisù artesanal | Sorvetes caseiros" },
+					{ title: "Carta de Vinhos", desc: "Seleção de 80+ rótulos | Sommelier à disposição" }
+				]
+			},
+			{ id: "ambiente", title: "Ambientes", icon: "🏛️",
+				items: [
+					{ title: "Salão Principal", desc: "Pé-direito duplo, iluminação cênica, capacidade 80 pessoas" },
+					{ title: "Varanda Jardim", desc: "Climatizada, vista para o verde, ideal para almoços" },
+					{ title: "Sala Privativa", desc: "Para eventos corporativos e celebrações íntimas (até 20 pessoas)" },
+					{ title: "Bar Central", desc: "Coquetelaria autoral, drinks clássicos e carta de cafés especiais" }
+				]
+			},
+			{ id: "chef", title: "Chef Executivo", icon: "👨‍🍳",
+				items: [
+					{ title: "Chef André Martins", role: "Fundador & Chef Executivo", desc: "Formado Le Cordon Bleu Paris | 15 anos em restaurantes estrelados Michelin | Campeão Bocuse d'Or Brasil 2019" }
+				]
+			},
+			{ id: "contato", title: "Reservas e Eventos", icon: "📞",
+				items: [
+					{ title: "Endereço", desc: "Rua Oscar Freire, 1200 - Jardins\nSão Paulo - SP | CEP 01426-001" },
+					{ title: "Reservas", desc: "(11) 3060-0000\nWhatsApp: (11) 99988-0000\nOnline: reserva.saborearte.com" },
+					{ title: "Horários", desc: "Almoço: Ter-Sex 12h-15h | Jantar: Ter-Sáb 19h-23h\nDomingo: Brunch 11h-16h" },
+					{ title: "Eventos Privados", desc: "events@saborearte.com | Mínimo 15 pessoas" }
+				]
+			}
+		];
+	} else if (isEducation) {
+		primary = "#2563eb"; secondary = "#1d4ed8"; accent = "#22d3ee";
+		heroTitle = "Educação que Transforma Carreiras";
+		heroSubtitle = "Cursos práticos, mentores experts e comunidade ativa. Aprenda habilidades reais para o mercado.";
+		ctaText = "Ver Cursos"; ctaSecondary = "Aula Grátis";
+		companyName = "Academia Pro"; companyTagline = "Aprenda. Pratique. Evolua.";
+		sections = [
+			{ id: "cursos", title: "Nossos Cursos", icon: "📚",
+				items: [
+					{ title: "Full Stack Development", desc: "React, Node, TypeScript, AWS — 6 meses | Projeto final real" },
+					{ title: "Data Science & IA", desc: "Python, ML, Deep Learning, MLOps — 5 meses | Kaggle competitions" },
+					{ title: "UX/UI Design", desc: "Research, Figma, Design Systems, Prototyping — 4 meses | Portfolio" },
+					{ title: "Product Management", desc: "Discovery, Métricas, Roadmap, Stakeholders — 3 meses | Case real" },
+					{ title: "Digital Marketing", desc: "SEO, Paid Traffic, Analytics, Automation — 3 meses | Certificação" },
+					{ title: "DevOps & Cloud", desc: "Docker, K8s, AWS, Terraform, Observability — 4 meses | Labs práticos" }
+				]
+			},
+			{ id: "metodologia", title: "Nossa Metodologia", icon: "🎯",
+				items: [
+					{ title: "Aulas Ao Vivo", desc: "Interação real com instrutores, tira-dúvidas, code review." },
+					{ title: "Projetos Reais", desc: "Não são exercícios — entregáveis para portfolio e GitHub." },
+					{ title: "Mentoria 1:1", desc: "Acompanhamento individual semanal com profissional sênior." },
+					{ title: "Carreira & Networking", desc: "Feira de talentos, mock interviews, indicações para parceiros." }
+				]
+			},
+			{ id: "instrutores", title: "Mentores Experts", icon: "👨‍🏫",
+				items: [
+					{ title: "Sarah Chen", role: "Staff Engineer @ Big Tech", desc: "12 anos | React, Architecture, System Design" },
+					{ title: "Marcus Oliveira", role: "ML Lead @ Unicorn Startup", desc: "10 anos | Python, MLOps, LLMs, RAG" },
+					{ title: "Ana Paula Silva", role: "Design Director @ Agency", desc: "15 anos | Design Systems, UX Research, Figma" },
+					{ title: "Roberto Kim", role: "PM @ Fintech Series B", desc: "8 anos | Product Strategy, Metrics, Discovery" }
+				]
+			},
+			{ id: "contato", title: "Comece sua Jornada", icon: "🚀",
+				items: [
+					{ title: "Aula Experimental Gratuita", desc: "Participe de uma aula real sem compromisso." },
+					{ title: "WhatsApp", desc: "(11) 96666-0000\nConsultoria de carreira grátis" },
+					{ title: "E-mail", desc: "matriculas@academiapro.com\nResposta em até 3h úteis" }
+				]
+			}
+		];
+	} else if (isPersonal) {
+		primary = "#6366f1"; secondary = "#4f46e5"; accent = "#f472b6";
+		fontDisplay = "'Inter', system-ui, sans-serif";
+		heroTitle = "Olá, sou [Seu Nome]";
+		heroSubtitle = "Especialista em [Sua Área] • Apaixonado por [Sua Paixão] • Aberto a oportunidades";
+		ctaText = "Ver Trabalhos"; ctaSecondary = "Entrar em Contato";
+		companyName = "Portfólio Pessoal"; companyTagline = "Criando com propósito";
+		sections = [
+			{ id: "sobre", title: "Sobre Mim", icon: "👋",
+				items: [
+					{ title: "Minha Jornada", desc: "Mais de X anos transformando ideias em realidade. Comecei com [início] e hoje atuo com [foco atual], sempre buscando excelência e inovação." },
+					{ title: "O Que Faço", desc: "Especialista em [habilidade 1], [habilidade 2] e [habilidade 3]. Ajudo empresas e profissionais a [resultado que você entrega]." },
+					{ title: "Valores", desc: "Qualidade acima de quantidade • Comunicação transparente • Entrega no prazo • Aprendizado contínuo" }
+				]
+			},
+			{ id: "projetos", title: "Projetos em Destaque", icon: "💼",
+				items: [
+					{ title: "Projeto Alpha", desc: "Descrição do projeto, tecnologias usadas, resultados alcançados. Link para demo/código." },
+					{ title: "Projeto Beta", desc: "Descrição do projeto, tecnologias usadas, resultados alcançados. Link para demo/código." },
+					{ title: "Projeto Gamma", desc: "Descrição do projeto, tecnologias usadas, resultados alcançados. Link para demo/código." },
+					{ title: "Projeto Delta", desc: "Descrição do projeto, tecnologias usadas, resultados alcançados. Link para demo/código." }
+				]
+			},
+			{ id: "skills", title: "Habilidades & Ferramentas", icon: "🛠️",
+				items: [
+					{ title: "Frontend", desc: "React, Vue, TypeScript, Tailwind, Next.js, Testing Library" },
+					{ title: "Backend", desc: "Node.js, Python, PostgreSQL, Redis, Docker, AWS" },
+					{ title: "Design", desc: "Figma, Design Systems, Prototyping, Acessibilidade" },
+					{ title: "Outros", desc: "Git, CI/CD, Agile, Code Review, Mentoring, Technical Writing" }
+				]
+			},
+			{ id: "contato", title: "Vamos Conversar?", icon: "☕",
+				items: [
+					{ title: "E-mail", desc: "seu@email.com\nRespondo em até 24h" },
+					{ title: "LinkedIn", desc: "linkedin.com/in/seuusuario\nConecte-se comigo" },
+					{ title: "GitHub", desc: "github.com/seuusuario\nProjetos open source" },
+					{ title: "Calendly", desc: "cal.com/seuusuario\nCall de 15min grátis" }
+				]
+			}
+		];
+	} else {
+		// Generic business site
+		sections = [
+			{ id: "servicos", title: "Serviços", icon: "✨",
+				items: [
+					{ title: "Serviço 1", desc: "Descrição detalhada do primeiro serviço oferecido." },
+					{ title: "Serviço 2", desc: "Descrição detalhada do segundo serviço oferecido." },
+					{ title: "Serviço 3", desc: "Descrição detalhada do terceiro serviço oferecido." },
+					{ title: "Serviço 4", desc: "Descrição detalhada do quarto serviço oferecido." }
+				]
+			},
+			{ id: "sobre", title: "Sobre Nós", icon: "🏢",
+				items: [
+					{ title: "Missão", desc: "Nossa missão é entregar excelência em cada projeto." },
+					{ title: "Visão", desc: "Ser referência de qualidade e inovação no mercado." },
+					{ title: "Valores", desc: "Ética, transparência, inovação, foco no cliente." }
+				]
+			},
+			{ id: "diferenciais", title: "Diferenciais", icon: "🎯",
+				items: [
+					{ title: "Qualidade Superior", desc: "Padrão de excelência em cada entrega." },
+					{ title: "Atendimento Personalizado", desc: "Entendemos suas necessidades únicas." },
+					{ title: "Inovação Constante", desc: "Sempre atualizados com as melhores práticas." },
+					{ title: "Resultados Comprovados", desc: "Cases de sucesso e clientes satisfeitos." }
+				]
+			},
+			{ id: "contato", title: "Contato", icon: "📞",
+				items: [
+					{ title: "Endereço", desc: "Sua Cidade, Estado\nCEP 00000-000" },
+					{ title: "Telefone", desc: "(00) 0000-0000\nWhatsApp: (00) 90000-0000" },
+					{ title: "E-mail", desc: "contato@suaempresa.com\nSeg-Sex 9h-18h" }
+				]
+			}
+		];
+	}
+
+	// Generate CSS
+	const css = `:root {
+  --primary: ${primary};
+  --primary-light: ${adjustColor(primary, 30)};
+  --primary-dark: ${adjustColor(primary, -30)};
+  --secondary: ${secondary};
+  --secondary-light: ${adjustColor(secondary, 30)};
+  --accent: ${accent};
+  --accent-light: ${adjustColor(accent, 30)};
+  --ink: #0f172a;
+  --ink-light: #334155;
+  --muted: #64748b;
+  --muted-light: #94a3b8;
+  --bg: #f8fafc;
+  --bg-alt: #f1f5f9;
+  --card: #ffffff;
+  --card-hover: #f8fafc;
+  --border: #e2e8f0;
+  --border-light: #f1f5f9;
+  --shadow-sm: 0 1px 2px rgba(15,23,42,.05);
+  --shadow: 0 4px 12px rgba(15,23,42,.08);
+  --shadow-md: 0 8px 24px rgba(15,23,42,.1);
+  --shadow-lg: 0 20px 40px rgba(15,23,42,.12);
+  --shadow-xl: 0 32px 64px rgba(15,23,42,.15);
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-full: 999px;
+  --transition: all .3s cubic-bezier(.4,0,.2,1);
+  --font-sans: ${fontBody};
+  --font-display: ${fontDisplay};
+}
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--primary-light); color: #fff; }
+
+h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); color: var(--ink); line-height: 1.15; font-weight: 800; letter-spacing: -0.025em; }
+h1 { font-size: clamp(2.5rem, 6vw, 4rem); background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 1.25rem; letter-spacing: -0.03em; }
+h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); margin-bottom: 1rem; }
+h3 { font-size: clamp(1.25rem, 2.5vw, 1.5rem); margin-bottom: .75rem; }
+p { color: var(--ink-light); margin-bottom: 1rem; font-size: 1.0625rem; }
+.lead { font-size: 1.25rem; color: var(--muted); font-weight: 400; max-width: 720px; margin: 0 auto 2rem; }
+
+a { color: var(--primary); text-decoration: none; transition: color .2s; }
+a:hover { color: var(--primary-dark); text-decoration: underline; }
+
+.btn, button, [class*="btn"], [class*="button"], [class*="cta"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 14px 32px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: var(--font-sans);
+  color: #fff;
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  box-shadow: var(--shadow);
+  transition: var(--transition);
+  white-space: nowrap;
+}
+.btn:hover, button:hover, [class*="btn"]:hover, [class*="button"]:hover, [class*="cta"]:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  text-decoration: none;
+  color: #fff;
+}
+.btn:active, button:active { transform: translateY(0); box-shadow: var(--shadow-sm); }
+.btn-secondary { background: linear-gradient(135deg, var(--secondary), var(--secondary-light)); box-shadow: 0 8px 24px rgba(16,185,129,.3); }
+.btn-secondary:hover { background: linear-gradient(135deg, var(--secondary-light), var(--secondary)); box-shadow: 0 12px 32px rgba(16,185,129,.45); }
+.btn-outline { background: transparent; border: 2px solid var(--primary); color: var(--primary); box-shadow: none; }
+.btn-outline:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-accent { background: linear-gradient(135deg, var(--accent), #f97316); box-shadow: 0 8px 24px rgba(245,158,11,.3); }
+.btn-accent:hover { background: linear-gradient(135deg, #f97316, var(--accent)); box-shadow: 0 12px 32px rgba(245,158,11,.45); }
+.btn-lg { padding: 18px 40px; font-size: 1.125rem; }
+.btn-sm { padding: 10px 22px; font-size: .875rem; }
+
+:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 3px; border-radius: 4px; }
+
+img, video, picture { max-width: 100%; height: auto; display: block; }
+img { border-radius: var(--radius); object-fit: cover; }
+figure { margin: 2rem auto; text-align: center; max-width: 100%; }
+figcaption { font-size: .875rem; color: var(--muted); margin-top: .75rem; }
+
+.container, .wrapper, .inner, [class*="container"] {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+  width: 100%;
+}
+
+section, .section { padding: 100px 24px; }
+section + section { border-top: 1px solid var(--border-light); }
+
+.card, [class*="card"] {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px;
+  box-shadow: var(--shadow);
+  transition: var(--transition);
+}
+.card:hover, [class*="card"]:hover {
+  transform: translateY(-8px);
+  box-shadow: var(--shadow-xl);
+  border-color: var(--primary-light);
+}
+
+nav, header, .navbar, .menu, [class*="nav"] {
+  background: rgba(255,255,255,.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+nav a, header a, .navbar a {
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  transition: all .2s;
+  color: var(--ink);
+}
+nav a:hover, header a:hover, .navbar a:hover {
+  background: var(--bg-alt);
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.hero, [class*="hero"] {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  min-height: 85vh;
+  padding: 80px 24px;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%, ${hexToRgba(primary, 0.12)}, transparent 70%),
+    radial-gradient(ellipse 60% 40% at 80% 100%, ${hexToRgba(secondary, 0.08)}, transparent 60%),
+    linear-gradient(180deg, #fdfdff 0%, var(--bg) 100%);
+}
+.hero .container { position: relative; z-index: 1; }
+.hero .lead { color: var(--muted); max-width: 720px; margin: 1.5rem auto 2.5rem; }
+.hero .btn-group { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: .5rem; }
+
+.grid { display: grid; gap: 28px; }
+.grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid-3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.grid-4 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+.badge, [class*="badge"] {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem 1rem;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.stat { text-align: center; padding: 1.5rem; }
+.stat-value { font-size: clamp(2.5rem, 5vw, 3.5rem); font-weight: 900; background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; line-height: 1; }
+.stat-label { font-size: .875rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: .5rem; }
+
+input, select, textarea {
+  width: 100%;
+  padding: 14px 18px;
+  font-size: 1rem;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  transition: var(--transition);
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(30,58,138,.12);
+}
+label { display: block; font-weight: 600; margin-bottom: .5rem; color: var(--ink); }
+.form-group { margin-bottom: 1.5rem; }
+
+footer, .footer {
+  background: var(--ink);
+  color: var(--muted-light);
+  padding: 80px 24px 40px;
+}
+footer a, .footer a { color: var(--muted-light); }
+footer a:hover, .footer a:hover { color: #fff; }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(32px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideInRight { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .6; } }
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.hero, section > *, .card, .stat, nav, footer {
+  animation: fadeUp .7s cubic-bezier(.16,1,.3,1) both;
+}
+section:nth-child(1) * { animation-delay: 0ms; }
+section:nth-child(2) * { animation-delay: 80ms; }
+section:nth-child(3) * { animation-delay: 160ms; }
+section:nth-child(4) * { animation-delay: 240ms; }
+section:nth-child(5) * { animation-delay: 320ms; }
+
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
+.reveal.visible { opacity: 1; transform: none; }
+
+.text-center { text-align: center; }
+.text-gradient { background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+@media (max-width: 1024px) {
+  section { padding: 80px 20px; }
+  .container { padding: 0 20px; }
+  .hero { min-height: 75vh; padding: 60px 20px; }
+  h1 { font-size: clamp(2.25rem, 6vw, 3.5rem); }
+}
+@media (max-width: 768px) {
+  section { padding: 64px 16px; }
+  .container { padding: 0 16px; }
+  .hero { min-height: auto; padding: 72px 16px; }
+  .btn, button { padding: 14px 28px; font-size: 1rem; }
+  .btn-lg { padding: 16px 32px; font-size: 1rem; }
+  .grid { gap: 20px; }
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  nav, header, .navbar { flex-wrap: wrap; gap: 8px; }
+  .hero .btn-group { flex-direction: column; align-items: center; }
+  .hero .btn-group .btn { width: 100%; max-width: 320px; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
+  h2 { font-size: clamp(1.5rem, 6vw, 2rem); }
+  .card, [class*="card"] { padding: 24px; }
+  .btn, button { padding: 12px 24px; font-size: .9375rem; }
+  .stat-value { font-size: clamp(2rem, 8vw, 2.5rem); }
+}
+
+/* Auto-center images */
+img { display: block; max-width: 100%; height: auto; }
+figure { text-align: center; margin: 2rem auto; max-width: 100%; }
+figure img { margin: 0 auto; }
+[class*="hero"] img, [class*="banner"] img, header img { width: 100%; object-fit: cover; }
+
+/* Responsivo automático */
+@media (max-width: 900px) {
+  [class*="grid"], [class*="cards"], .row, .features, .services, .team, .gallery, .portfolio, .stats {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .container, [class*="container"], .wrapper, .wrap, .inner, section, .section {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+  h1 { font-size: 2.4rem !important; }
+  h2 { font-size: 1.8rem !important; }
+  nav, header, .navbar, .menu, [class*="nav"] { flex-wrap: wrap !important; gap: 8px !important; }
+}
+@media (max-width: 600px) {
+  [class*="grid"], [class*="cards"], .row, .features, .services, .team, .gallery, .portfolio, .stats {
+    grid-template-columns: 1fr !important;
+  }
+  body { font-size: 16px !important; }
+  h1 { font-size: 1.9rem !important; }
+  h2 { font-size: 1.45rem !important; }
+  h3 { font-size: 1.2rem !important; }
+  .container, [class*="container"], .wrapper, .wrap, .inner, section, .section {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    width: 100% !important;
+  }
+  img, video, iframe, table { max-width: 100% !important; height: auto !important; }
+  form, [class*="form"] { width: 100% !important; min-width: 0 !important; }
+  input, select, textarea, button { max-width: 100% !important; font-size: 16px !important; }
+  header, nav, footer, .navbar, .menu, [class*="nav"] {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    text-align: center !important;
+    position: static !important;
+  }
+  .hero, [class*="hero"] { padding: 40px 16px !important; text-align: center !important; }
+  [class*="button"], .btn, button { width: auto !important; min-width: 0 !important; }
+}
+`;
+
+	// Generate HTML
+	const navItems = sections.slice(0, 5).map(s => `<a href="#${s.id}">${s.title}</a>`).join('');
+	const heroImage = modernImageUrl();
+
+	let sectionsHtml = sections.map((section, idx) => {
+		const delay = idx * 80;
+		const itemsHtml = section.items.map((item, i) => {
+			const itemDelay = delay + i * 60;
+			if (section.id === "depoimentos" && item.rating) {
+				return `
+				<article class="card reveal" style="animation-delay: ${itemDelay}ms">
+					<div class="stat" style="text-align: left;">
+						<div class="stat-value">${"★".repeat(item.rating)}${"☆".repeat(5 - item.rating)}</div>
+					</div>
+					<p style="font-style: italic; margin-bottom: 1rem;">"${item.desc}"</p>
+					<p style="font-weight: 600; color: var(--ink);">— ${item.title}</p>
+				</article>`;
+			}
+			if (section.id === "equipe" && item.role) {
+				return `
+				<article class="card reveal text-center" style="animation-delay: ${itemDelay}ms">
+					<div style="width: 100px; height: 100px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), var(--secondary)); margin: 0 auto 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 2.5rem; color: #fff;">${item.title.charAt(0)}</div>
+					<h3 style="margin-bottom: .25rem;">${item.title}</h3>
+					<p style="color: var(--primary); font-weight: 600; margin-bottom: .5rem;">${item.role}</p>
+					<p style="font-size: .875rem; color: var(--muted);">${item.desc}</p>
+				</article>`;
+			}
+			if (section.id === "instrutores" && item.role) {
+				return `
+				<article class="card reveal text-center" style="animation-delay: ${itemDelay}ms">
+					<div style="width: 100px; height: 100px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), var(--secondary)); margin: 0 auto 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 2.5rem; color: #fff;">${item.title.charAt(0)}</div>
+					<h3 style="margin-bottom: .25rem;">${item.title}</h3>
+					<p style="color: var(--primary); font-weight: 600; margin-bottom: .5rem;">${item.role}</p>
+					<p style="font-size: .875rem; color: var(--muted);">${item.desc}</p>
+				</article>`;
+			}
+			if (section.id === "chef" && item.role) {
+				return `
+				<article class="card reveal" style="animation-delay: ${itemDelay}ms; max-width: 700px; margin: 0 auto;">
+					<div style="display: grid; grid-template-columns: 120px 1fr; gap: 2rem; align-items: start;">
+						<div style="width: 120px; height: 120px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), var(--secondary)); display: flex; align-items: center; justify-content: center; font-size: 3rem; color: #fff;">${item.title.charAt(0)}</div>
+						<div>
+							<h3 style="margin-bottom: .25rem;">${item.title}</h3>
+							<p style="color: var(--primary); font-weight: 600; margin-bottom: 1rem;">${item.role}</p>
+							<p>${item.desc}</p>
+						</div>
+					</div>
+				</article>`;
+			}
+			if (section.id === "cardapio" || section.id === "ambiente" || section.id === "servicos" || section.id === "cursos" || section.id === "portfolio" || section.id === "projetos") {
+				return `
+				<article class="card reveal" style="animation-delay: ${itemDelay}ms">
+					<h3 style="margin-bottom: .5rem;">${item.title}</h3>
+					<p>${item.desc}</p>
+				</article>`;
+			}
+			if (section.id === "beneficios" || section.id === "diferenciais" || section.id === "metodologia" || section.id === "processo" || section.id === "sobre" || section.id === "skills") {
+				return `
+				<article class="card reveal" style="animation-delay: ${itemDelay}ms">
+					<h3 style="margin-bottom: .5rem;">${item.title}</h3>
+					<p>${item.desc}</p>
+				</article>`;
+			}
+			if (section.id === "contato") {
+				return `
+				<article class="card reveal" style="animation-delay: ${itemDelay}ms">
+					<h3 style="margin-bottom: .5rem;">${item.title}</h3>
+					<p style="white-space: pre-line;">${item.desc}</p>
+				</article>`;
+			}
+			return `
+			<article class="card reveal" style="animation-delay: ${itemDelay}ms">
+				<h3 style="margin-bottom: .5rem;">${item.title}</h3>
+				<p>${item.desc}</p>
+			</article>`;
+		}).join('');
+
+		return `
+		<section id="${section.id}" class="section reveal" style="animation-delay: ${delay}ms" aria-labelledby="${section.id}-title">
+			<div class="container">
+				<header style="text-align: center; margin-bottom: 3rem;">
+					<span class="badge">${section.icon} ${section.title}</span>
+					<h2 id="${section.id}-title">${section.title}</h2>
+				</header>
+				<div class="grid grid-3">
+					${itemsHtml}
+				</div>
+			</div>
+		</section>`;
+	}).join('');
+
+	const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="${companyName} - ${companyTagline}">
+<title>${companyName} | ${companyTagline}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Playfair+Display:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>${css}</style>
+</head>
+<body>
+<nav class="navbar" role="navigation" aria-label="Navegação principal">
+	<div class="container" style="display: flex; align-items: center; justify-content: space-between; height: 72px;">
+		<a href="#" class="text-gradient" style="font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; text-decoration: none;">${companyName}</a>
+		<div style="display: flex; align-items: center; gap: 8px;">
+			${navItems}
+			<a href="#contato" class="btn btn-sm" style="margin-left: 8px;">${ctaText}</a>
+		</div>
+	</div>
+</nav>
+
+<main>
+	<section class="hero" aria-labelledby="hero-title">
+		<div class="container">
+			<h1 id="hero-title">${heroTitle}</h1>
+			<p class="lead">${heroSubtitle}</p>
+			<div class="btn-group">
+				<a href="#contato" class="btn btn-lg">${ctaText}</a>
+				<a href="#servicos" class="btn btn-lg btn-outline">${ctaSecondary}</a>
+			</div>
+			<figure style="margin-top: 3rem; max-width: 900px; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow-xl);">
+				<img src="${heroImage}" alt="${companyName} - ${heroTitle}" loading="eager" fetchpriority="high">
+			</figure>
+		</div>
+	</section>
+
+	${sectionsHtml}
+</main>
+
+<footer class="footer" role="contentinfo">
+	<div class="container">
+		<div class="grid grid-4" style="margin-bottom: 3rem;">
+			<div>
+				<h3 style="color: #fff; margin-bottom: 1rem;">${companyName}</h3>
+				<p style="color: var(--muted-light);">${companyTagline}</p>
+			</div>
+			<div>
+				<h4 style="color: #fff; margin-bottom: 1rem;">Links Rápidos</h4>
+				<nav style="display: flex; flex-direction: column; gap: .5rem;">
+					${sections.slice(0, 5).map(s => `<a href="#${s.id}" style="color: var(--muted-light);">${s.title}</a>`).join('')}
+				</nav>
+			</div>
+			<div>
+				<h4 style="color: #fff; margin-bottom: 1rem;">Contato</h4>
+				<address style="font-style: normal; color: var(--muted-light); line-height: 2;">
+					${sections.find(s => s.id === "contato")?.items.map(i => `<p>${i.title}: ${i.desc.split('\n')[0]}</p>`).join('') || ''}
+				</address>
+			</div>
+			<div>
+				<h4 style="color: #fff; margin-bottom: 1rem;">Redes Sociais</h4>
+				<div style="display: flex; gap: 1rem;">
+					<a href="#" style="width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; color: #fff; transition: var(--transition);" aria-label="Instagram">📷</a>
+					<a href="#" style="width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; color: #fff; transition: var(--transition);" aria-label="LinkedIn">💼</a>
+					<a href="#" style="width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; color: #fff; transition: var(--transition);" aria-label="WhatsApp">💬</a>
+					<a href="#" style="width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; color: #fff; transition: var(--transition);" aria-label="E-mail">✉️</a>
+				</div>
+			</div>
+		</div>
+		<div style="border-top: 1px solid rgba(255,255,255,.1); padding-top: 2rem; text-align: center; color: var(--muted-light); font-size: .875rem;">
+			<p>&copy; ${new Date().getFullYear()} ${companyName}. Todos os direitos reservados.</p>
+			<p style="margin-top: .5rem;">Desenvolvido com ❤️ para transformar sua presença digital.</p>
+		</div>
+	</div>
+</footer>
+
+<script>
+(function() {
+	// Smooth scroll for anchor links
+	document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+		anchor.addEventListener('click', function(e) {
+			const target = document.querySelector(this.getAttribute('href'));
+			if (target) {
+				e.preventDefault();
+				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				target.focus({ preventScroll: true });
+			}
+		});
+	});
+
+	// Scroll reveal
+	const observer = new IntersectionObserver((entries) => {
+		entries.forEach(entry => {
+			if (entry.isIntersecting) {
+				entry.target.classList.add('visible');
+				observer.unobserve(entry.target);
+			}
+		});
+	}, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+	document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+	// Navbar scroll effect
+	const nav = document.querySelector('.navbar');
+	let lastScroll = 0;
+	window.addEventListener('scroll', () => {
+		const currentScroll = window.pageYOffset;
+		if (currentScroll > 100) {
+			nav.style.boxShadow = 'var(--shadow-md)';
+			nav.style.background = 'rgba(255,255,255,.98)';
+		} else {
+			nav.style.boxShadow = 'none';
+			nav.style.background = 'rgba(255,255,255,.92)';
+		}
+		lastScroll = currentScroll;
+	}, { passive: true });
+
+	// Form handling
+	document.querySelectorAll('form').forEach(form => {
+		form.addEventListener('submit', (e) => {
+			e.preventDefault();
+			const btn = form.querySelector('button[type="submit"], .btn');
+			const original = btn?.textContent;
+			if (btn) {
+				btn.textContent = 'Enviando...';
+				btn.disabled = true;
+			}
+			setTimeout(() => {
+				alert('Mensagem enviada com sucesso! Entraremos em contato em breve.');
+				form.reset();
+				if (btn) {
+					btn.textContent = original;
+					btn.disabled = false;
+				}
+			}, 1000);
+		});
+	});
+
+	// Image fallback
+	const ph = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="100%" height="100%" fill="#e2e8f0"/><text x="50%" y="50%" fill="#94a3b8" font-family="sans-serif" font-size="26" text-anchor="middle">Imagem</text></svg>');
+	document.addEventListener('error', function(e) {
+		var t = e.target;
+		if (t && t.tagName === 'IMG' && t.src && !t.src.startsWith('data:')) {
+			t.src = ph;
+		}
+	}, true);
+})();
+</script>
+</body>
+</html>`;
+
+	return { html, css };
+};
+
+// Helper functions for fallback generator
+function adjustColor(hex, amount) {
+	const usePound = hex[0] === "#";
+	const num = parseInt(hex.slice(1), 16);
+	let r = (num >> 16) + amount;
+	let g = ((num >> 8) & 0x00FF) + amount;
+	let b = (num & 0x0000FF) + amount;
+	r = Math.max(0, Math.min(255, r));
+	g = Math.max(0, Math.min(255, g));
+	b = Math.max(0, Math.min(255, b));
+	return (usePound ? "#" : "") + (0x1000000 + r * 0x10000 + g * 0x100 + b).toString(16).slice(1);
+}
+
+function hexToRgba(hex, alpha) {
+	const r = parseInt(hex.slice(1, 3), 16);
+	const g = parseInt(hex.slice(3, 5), 16);
+	const b = parseInt(hex.slice(5, 7), 16);
+	return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 const safeInlineJs = (js) => (js || "").replace(/<\/script/gi, "<\\x3C/script");
 
@@ -1853,11 +3074,30 @@ export default function SiteBuilder() {
 			commitGenerated(built, hasFiles ? "Site atualizado" : "Site gerado");
 		} catch (e) {
 			const msg = e?.message || String(e);
-			toast.error("Erro: " + msg);
-			setMessages((prev) => [
-				...prev,
-				{ role: "assistant", content: "Erro ao gerar código: " + msg },
-			]);
+			// Try fallback generator when all AI providers fail
+			if (msg.includes("non-2xx") || msg.includes("falharam") || msg.includes("402") || msg.includes("429") || msg.includes("rate limit") || msg.includes("quota") || msg.includes("credits") || msg.includes("FreeUsageLimit") || msg.includes("payment")) {
+				toast.info("Provedores de IA indisponíveis — gerando site profissional localmente...");
+				try {
+					const fallback = generateFallbackSite(finalUser);
+					const built = { ...files, "index.html": fallback.html, "styles.css": fallback.css };
+					for (const [k, v] of Object.entries(built))
+						if (typeof v === "string") built[k] = postProcessFile(k, v);
+					commitGenerated(built, "Site gerado (fallback local)");
+					toast.success("Site profissional gerado localmente!");
+				} catch (fallbackErr) {
+					toast.error("Erro no fallback: " + (fallbackErr?.message || fallbackErr));
+					setMessages((prev) => [
+						...prev,
+						{ role: "assistant", content: "Erro ao gerar código: " + msg },
+					]);
+				}
+			} else {
+				toast.error("Erro: " + msg);
+				setMessages((prev) => [
+					...prev,
+					{ role: "assistant", content: "Erro ao gerar código: " + msg },
+				]);
+			}
 		} finally {
 			setSending(false);
 		}
@@ -1896,11 +3136,30 @@ export default function SiteBuilder() {
 			commitGenerated(built, "Tudo gerado");
 		} catch (e) {
 			const msg = e?.message || String(e);
-			toast.error("Erro ao gerar tudo: " + msg);
-			setMessages((prev) => [
-				...prev,
-				{ role: "assistant", content: "Erro ao gerar tudo: " + msg },
-			]);
+			// Try fallback generator when all AI providers fail
+			if (msg.includes("non-2xx") || msg.includes("falharam") || msg.includes("402") || msg.includes("429") || msg.includes("rate limit") || msg.includes("quota") || msg.includes("credits") || msg.includes("FreeUsageLimit") || msg.includes("payment")) {
+				toast.info("Provedores de IA indisponíveis — gerando site profissional localmente...");
+				try {
+					const fallback = generateFallbackSite(userPrompt);
+					const built = { ...files, "index.html": fallback.html, "styles.css": fallback.css };
+					for (const [k, v] of Object.entries(built))
+						if (typeof v === "string") built[k] = postProcessFile(k, v);
+					commitGenerated(built, "Site gerado (fallback local)");
+					toast.success("Site profissional gerado localmente!");
+				} catch (fallbackErr) {
+					toast.error("Erro no fallback: " + (fallbackErr?.message || fallbackErr));
+					setMessages((prev) => [
+						...prev,
+						{ role: "assistant", content: "Erro ao gerar tudo: " + msg },
+					]);
+				}
+			} else {
+				toast.error("Erro ao gerar tudo: " + msg);
+				setMessages((prev) => [
+					...prev,
+					{ role: "assistant", content: "Erro ao gerar tudo: " + msg },
+				]);
+			}
 		} finally {
 			setSending(false);
 		}

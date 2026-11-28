@@ -686,9 +686,9 @@ function ContentStrategy({ data }) {
 function PostsRanking({ posts, type }) {
   if (!posts?.length) return <div className="text-xs text-nude-400">Nenhum post encontrado</div>;
 
-  const [generatingImage, setGeneratingImage] = useState<string | null>(null);
-  const [generatedImages, setGeneratedImages] = useState<Record<string, string>>({});
-  const [openCreative, setOpenCreative] = useState<Record<number, boolean>>({});
+  const [generatingImage, setGeneratingImage] = useState(null);
+  const [generatedImages, setGeneratedImages] = useState({});
+  const [openCreative, setOpenCreative] = useState({});
 
   const handleCopy = (text, label) => {
     navigator.clipboard.writeText(text).then(() => toast.success(`${label} copiado!`));
@@ -725,6 +725,11 @@ function PostsRanking({ posts, type }) {
         }),
       });
 
+      if (!resp.ok) {
+        const errorText = await resp.text().catch(() => "");
+        throw new Error(`HTTP ${resp.status}: ${errorText}`);
+      }
+
       const data = await resp.json();
       // generate-cover-image returns image_data_url or b64_json
       const b64 = data.b64_json || (data.image_data_url ? data.image_data_url.split(',')[1] : null);
@@ -732,10 +737,16 @@ function PostsRanking({ posts, type }) {
         setGeneratedImages(prev => ({ ...prev, [imageId]: `data:image/png;base64,${b64}` }));
         toast.success('Imagem gerada com sucesso!');
       } else {
-        throw new Error(data.error || 'Falha ao gerar imagem');
+        console.error('Unexpected response format:', data);
+        throw new Error(data.error || 'Formato de resposta inesperado');
       }
     } catch (e) {
+      console.error('Image generation error:', e);
       toast.error('Erro ao gerar imagem: ' + (e?.message || 'falha'));
+      // Fallback: use a placeholder image from picsum
+      const fallbackUrl = `https://picsum.photos/seed/${post.type}-${post.theme.replace(/\s+/g, '-')}-${index}/800/1000`;
+      setGeneratedImages(prev => ({ ...prev, [imageId]: fallbackUrl }));
+      toast.info('Usando imagem de placeholder (serviço de IA indisponível)');
     } finally {
       setGeneratingImage(null);
     }
@@ -827,15 +838,21 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
             {/* Creative Content - Collapsible (using button + state like CollapsibleSection) */}
             <div className="p-3 space-y-3">
               <button
-                onClick={() => setOpenCreative(prev => ({ ...prev, [i]: !prev[i] }))}
-                className="w-full flex items-center gap-2 text-left px-2 py-2 rounded hover:bg-nude-100 transition-colors"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOpenCreative(prev => ({ ...prev, [i]: !prev[i] }));
+                }}
+                className="w-full flex items-center gap-2 text-left px-2 py-2 rounded hover:bg-nude-100 transition-colors focus:outline-none focus:ring-2 focus:ring-gold-500"
+                style={{ cursor: 'pointer' }}
               >
-                <span>{isVideo ? <Video className="w-3.5 h-3.5" /> : <Image className="w-3.5 h-3.5" />}</span>
+                <span style={{ flexShrink: 0 }}>{isVideo ? <Video className="w-3.5 h-3.5" /> : <Image className="w-3.5 h-3.5" />}</span>
                 <span className="text-xs font-semibold text-nude-700">Ver criativo completo para clonar</span>
                 <span className="ml-auto text-nude-400">{isOpen ? '−' : '+'}</span>
               </button>
               {isOpen && (
-                <div className="mt-3 space-y-3 pt-3 border-t border-nude-200">
+                <div className="mt-3 space-y-3 pt-3 border-t border-nude-200 animate-fade-in">
 
                   {/* Media Description + Generated Image */}
                   {creative.media_description && (
@@ -849,7 +866,7 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
                           variant="outline"
                           size="sm"
                           className="h-6 text-[10px] gap-1"
-                          onClick={() => handleGenerateImage(p, i)}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleGenerateImage(p, i); }}
                           disabled={generatingImage === `${p.type}-${i}`}
                         >
                           {generatingImage === `${p.type}-${i}` ? (
@@ -871,42 +888,51 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
                         </Button>
                       </div>
 
-                      {/* Generated Image Display */}
-                      {generatedImages[`${p.type}-${i}`] && (
-                        <div className="mb-3 relative">
-                          <img
-                            src={generatedImages[`${p.type}-${i}`]}
-                            alt={`${p.type} ${p.theme}`}
-                            className="w-full max-h-64 object-cover rounded-lg border border-nude-200 cursor-zoom-in"
-                            onClick={(e) => {
-                              window.open(e.currentTarget.src, '_blank');
-                            }}
-                          />
-                          <div className="absolute top-2 right-2 flex gap-1">
-                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
+                      {/* Generated Image Display - with fallback placeholder */}
+                      <div className="mb-3 relative">
+                        {generatedImages[`${p.type}-${i}`] ? (
+                          <>
+                            <img
+                              src={generatedImages[`${p.type}-${i}`]}
+                              alt={`${p.type} ${p.theme}`}
+                              className="w-full max-h-64 object-cover rounded-lg border border-nude-200 cursor-zoom-in"
                               onClick={(e) => {
-                                e.stopPropagation();
-                                const a = document.createElement('a');
-                                a.href = generatedImages[`${p.type}-${i}`];
-                                a.download = `creative-${p.type}-${i}-${p.theme.replace(/\s+/g, '-')}.png`;
-                                a.click();
+                                window.open(e.currentTarget.src, '_blank');
                               }}
-                              title="Baixar imagem"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                window.open(generatedImages[`${p.type}-${i}`], '_blank');
-                              }}
-                              title="Abrir em nova aba"
-                            >
-                              <Maximize2 className="w-3.5 h-3.5" />
-                            </Button>
+                            />
+                            <div className="absolute top-2 right-2 flex gap-1">
+                              <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const a = document.createElement('a');
+                                  a.href = generatedImages[`${p.type}-${i}`];
+                                  a.download = `creative-${p.type}-${i}-${p.theme.replace(/\s+/g, '-')}.png`;
+                                  a.click();
+                                }}
+                                title="Baixar imagem"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  window.open(generatedImages[`${p.type}-${i}`], '_blank');
+                                }}
+                                title="Abrir em nova aba"
+                              >
+                                <Maximize2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </>
+                        ) : (
+                          // Placeholder before generation
+                          <div className="w-full aspect-[4/5] bg-gradient-to-br from-nude-100 to-nude-200 rounded-lg border border-nude-200 flex flex-col items-center justify-center p-4">
+                            <Image className="w-12 h-12 text-nude-300 mb-2" />
+                            <p className="text-xs text-nude-500 text-center mb-2">Imagem não gerada ainda</p>
+                            <p className="text-[10px] text-nude-400 text-center">Clique em "Gerar Imagem" para criar visualização</p>
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </div>
 
                       <p className="text-xs text-nude-700 leading-relaxed whitespace-pre-wrap">{creative.media_description}</p>
                       <div className="flex gap-1.5 mt-2">

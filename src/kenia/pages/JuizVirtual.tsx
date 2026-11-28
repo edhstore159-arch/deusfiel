@@ -311,43 +311,6 @@ export default function JuizVirtual() {
     }
   };
 
-  // Improve the last assistant sentence/response using improve_judge_sentence (simpler action for JuizVirtual)
-  const improveSentence = async () => {
-    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
-    if (!lastAssistantMsg || improvingSentence) return;
-
-    // Find the user message that prompted this response
-    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
-    const caseContext = lastUserMsg?.content || "";
-
-    setImprovingSentence(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "improve_judge_sentence",
-          mode: "judge",
-          area,
-          case_text: caseContext,
-          response: lastAssistantMsg.content,
-        },
-      });
-
-      if (error) throw new Error(error.message);
-      if (data?.corrected_response) {
-        setImprovedSentence(data.corrected_response);
-        setShowImprovedSentence(true);
-        toast.success("Sentença melhorada gerada!");
-      } else {
-        toast.error("Não foi possível melhorar a sentença");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao melhorar sentença: ${msg}`);
-    } finally {
-      setImprovingSentence(false);
-    }
-  };
-
   // Generate an improved prompt for the judge - fetch current prompt and improve it
   const generatePrompt = async () => {
     if (improvingPrompt) return;
@@ -445,7 +408,7 @@ export default function JuizVirtual() {
     }
   };
 
-  // Improve the last assistant response (lightweight improvement)
+  // Improve the last assistant response using improve_judge_sentence action
   const improveSentence = async () => {
     const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
     if (!lastAssistantMsg || improvingSentence) return;
