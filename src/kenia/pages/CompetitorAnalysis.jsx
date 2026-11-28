@@ -605,8 +605,56 @@ function ContentStrategy({ data }) {
 function PostsRanking({ posts, type }) {
   if (!posts?.length) return <div className="text-xs text-nude-400">Nenhum post encontrado</div>;
 
+  const [generatingImage, setGeneratingImage] = useState<string | null>(null);
+  const [generatedImages, setGeneratedImages] = useState<Record<string, string>>({});
+
   const handleCopy = (text, label) => {
     navigator.clipboard.writeText(text).then(() => toast.success(`${label} copiado!`));
+  };
+
+  const handleGenerateImage = async (post, index) => {
+    const creative = post.creative || {};
+    const imageId = `${post.type}-${index}`;
+
+    if (generatedImages[imageId]) {
+      // Already generated, just return
+      return;
+    }
+
+    setGeneratingImage(imageId);
+    try {
+      const supaUrl = import.meta.env.VITE_SUPABASE_URL;
+      const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+      // Build prompt from media_description
+      const prompt = creative.media_description || `${post.type} sobre ${post.theme} para Instagram, escritório de advocacia, profissional`;
+
+      const resp = await fetch(`${supaUrl}/functions/v1/generate-cover-image`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: anonKey || "",
+        },
+        body: JSON.stringify({
+          prompt: `${prompt}. Instagram ${post.type} format, vertical 4:5, professional legal marketing photography`,
+          format: "instagram",
+          network: "instagram",
+          case_type: "advocacia",
+        }),
+      });
+
+      const data = await resp.json();
+      if (data.image_base64) {
+        setGeneratedImages(prev => ({ ...prev, [imageId]: `data:image/png;base64,${data.image_base64}` }));
+        toast.success('Imagem gerada com sucesso!');
+      } else {
+        throw new Error(data.error || 'Falha ao gerar imagem');
+      }
+    } catch (e) {
+      toast.error('Erro ao gerar imagem: ' + (e?.message || 'falha'));
+    } finally {
+      setGeneratingImage(null);
+    }
   };
 
   const handleDownload = (post, index) => {
@@ -701,13 +749,77 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
                 </summary>
                 <div className="mt-3 space-y-3 pt-3 border-t border-nude-200">
 
-                  {/* Media Description */}
+                  {/* Media Description + Generated Image */}
                   {creative.media_description && (
                     <div className="bg-white border border-nude-200 rounded-lg p-3">
-                      <div className="flex items-center gap-1.5 mb-1">
-                        {isVideo ? <Video className="w-3.5 h-3.5 text-purple-600" /> : <Image className="w-3.5 h-3.5 text-blue-600" />}
-                        <span className="text-[10px] uppercase tracking-wider text-nude-500">Descrição do Mídia</span>
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center gap-1.5">
+                          {isVideo ? <Video className="w-3.5 h-3.5 text-purple-600" /> : <Image className="w-3.5 h-3.5 text-blue-600" />}
+                          <span className="text-[10px] uppercase tracking-wider text-nude-500">Descrição do Mídia</span>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-6 text-[10px] gap-1"
+                          onClick={() => handleGenerateImage(p, i)}
+                          disabled={generatingImage === `${p.type}-${i}`}
+                        >
+                          {generatingImage === `${p.type}-${i}` ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Gerando...
+                            </>
+                          ) : generatedImages[`${p.type}-${i}`] ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Gerada
+                            </>
+                          ) : (
+                            <>
+                              <Image className="w-3 h-3" />
+                              Gerar Imagem
+                            </>
+                          )}
+                        </Button>
                       </div>
+
+                      {/* Generated Image Display */}
+                      {generatedImages[`${p.type}-${i}`] && (
+                        <div className="mb-3 relative">
+                          <img
+                            src={generatedImages[`${p.type}-${i}`]}
+                            alt={`${p.type} ${p.theme}`}
+                            className="w-full max-h-64 object-cover rounded-lg border border-nude-200 cursor-zoom-in"
+                            onClick={(e) => {
+                              window.open(e.currentTarget.src, '_blank');
+                            }}
+                          />
+                          <div className="absolute top-2 right-2 flex gap-1">
+                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const a = document.createElement('a');
+                                a.href = generatedImages[`${p.type}-${i}`];
+                                a.download = `creative-${p.type}-${i}-${p.theme.replace(/\s+/g, '-')}.png`;
+                                a.click();
+                              }}
+                              title="Baixar imagem"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 bg-white/90 rounded-full"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.open(generatedImages[`${p.type}-${i}`], '_blank');
+                              }}
+                              title="Abrir em nova aba"
+                            >
+                              <Maximize2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
                       <p className="text-xs text-nude-700 leading-relaxed whitespace-pre-wrap">{creative.media_description}</p>
                       <div className="flex gap-1.5 mt-2">
                         <Button variant="ghost" size="sm" className="h-6 text-[10px] gap-1" onClick={() => handleCopy(creative.media_description, 'Descrição')}>
