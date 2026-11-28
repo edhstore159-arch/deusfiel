@@ -530,6 +530,7 @@ Deno.serve(async (req: Request) => {
     }
     const userResponse: string = String(body.user_response ?? "").trim();
     const correctedResponse: string = String(body.corrected_response ?? "").trim();
+    const caseText: string = String(body.case_text ?? "").trim();
     const score: number = typeof body.score === "number" ? body.score : 0;
     const evaluation = body.evaluation || null;
     const history: Array<{ role: string; content: string }> = Array.isArray(body.history) ? body.history : [];
