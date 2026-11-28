@@ -308,7 +308,7 @@ export default function JuizVirtual() {
     }
   };
 
-  // Improve the last assistant sentence/response using evaluate_and_correct
+  // Improve the last assistant sentence/response using improve_judge_sentence (simpler action for JuizVirtual)
   const improveSentence = async () => {
     const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
     if (!lastAssistantMsg || improvingSentence) return;
@@ -321,10 +321,10 @@ export default function JuizVirtual() {
     try {
       const { data, error } = await supabase.functions.invoke("training-ai", {
         body: {
-          action: "evaluate_and_correct",
+          action: "improve_judge_sentence",
           mode: "judge",
           area,
-          case: caseContext,
+          case_text: caseContext,
           response: lastAssistantMsg.content,
         },
       });

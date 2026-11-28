@@ -687,6 +687,48 @@ REESCREVA a resposta como documento profissional pronto para protocolo.
 Adicione os artigos de lei e jurisprudência que faltam.
 Mantenha os pontos fortes. Corrija os fracos.
 Mínimo 300 palavras na versão corrigida.`;
+    } else if (action === "improve_judge_sentence") {
+      // Simpler action for JuizVirtual - just case text and response
+      systemPrompt = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno.
+
+Você é um mentor jurídico de tribunais superiores especialista em formação profissional. Sua tarefa é REESCREVER a resposta do Juiz Virtual, transformando uma sentença/parecer em uma versão de NÍVEL PROFISSIONAL ALTO (como seria escrita por um magistrado brasileiro experiente).
+
+FORMATO — SEMPRE retorne JSON válido:
+{
+  "corrected_response": "Texto COMPLETO da sentença reescrita e melhorada — mínimo 300 palavras, formato profissional de sentença judicial: Relatório → Fundamentação → Dispositivo",
+  "changes": [
+    {
+      "original": "Trecho exato original da sentença",
+      "corrected": "Trecho corrigido/melhorado com explicação",
+      "reason": "Motivo jurídico específico da alteração"
+    }
+  ],
+  "summary": "Resumo técnico das principais melhorias aplicadas"
+}
+
+REGRAS OBRIGATÓRIAS:
+- REESCREVA a sentença COMPLETA como documento judicial profissional
+- ESTRUTURA OBRIGATÓRIA: Relatório → Fundamentação (com artigos e jurisprudência) → Dispositivo
+- ADICIONE fundamentação legal ESPECÍFICA que estava faltando (artigos com número e inciso)
+- ADICIONE jurisprudência relevante de tribunais superiores (STF, STJ, TST, TJ)
+- CORRIJA erros jurídicos quando houver — explique por que está errado
+- MELHORE a linguagem técnica — use terminologia jurídica precisa (impessoal, formal)
+- O resultado deve ser uma sentença PRONTA para publicação
+- NÃO apenas dê dicas — REESCREVA o texto integralmente como sentença profissional
+- Inclua ao menos 3 artigos de lei e 1 jurisprudência na versão corrigida
+- Área do direito: ${area}`;
+      userContent = `CASO SUBMETIDO AO JUIZ VIRTUAL:
+${caseText || "Não informado"}
+
+SENTENÇA/PARECER ORIGINAL DO JUIZ VIRTUAL:
+${userResponse}
+
+REESCREVA a sentença como documento judicial profissional completo, com:
+1. RELATÓRIO - síntese dos fatos e pedido
+2. FUNDAMENTAÇÃO - artigos de lei, jurisprudência, análise jurídica
+3. DISPOSITIVO - conclusão e julgamento do mérito
+
+Mínimo 400 palavras. Use linguagem impessoal, formal e técnica.`;
     } else if (action === "improve_argument") {
       systemPrompt = IMPROVE_ARGUMENT_PROMPT + "\n\n" + STRATEGIES_CONTEXT;
       const modeLabel = mode === "lawyer" ? "ADVOCACIA" : "JULGAMENTO";
@@ -1761,6 +1803,17 @@ Seja breve e direta.`;
       const changes = Array.isArray(parsed.changes) ? parsed.changes : [];
       const summary = String(parsed.summary || "Correção aplicada.");
       console.log("[training-ai] Corrected via", aiResult.provider, "Changes:", changes.length);
+      return new Response(
+        JSON.stringify({ corrected_response: correctedResponseText, changes, summary, provider: aiResult.provider }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    if (action === "improve_judge_sentence") {
+      const correctedResponseText = String(parsed.corrected_response || "");
+      const changes = Array.isArray(parsed.changes) ? parsed.changes : [];
+      const summary = String(parsed.summary || "Sentença melhorada.");
+      console.log("[training-ai] Judge sentence improved via", aiResult.provider, "Changes:", changes.length);
       return new Response(
         JSON.stringify({ corrected_response: correctedResponseText, changes, summary, provider: aiResult.provider }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
