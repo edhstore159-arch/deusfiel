@@ -10,7 +10,13 @@ import {
   Sparkles, Loader2, Trash2, Plus, Eye, Heart, MessageCircle,
   Share2, Instagram, Target, Zap, AlertTriangle, CheckCircle2, X,
   Download, Copy, Image, Video, FileText, Maximize2,
+  Users, Award, TrendingUp as TrendingUpIcon, Table,
 } from "lucide-react";
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line,
+  RadialBarChart, RadialBar,
+} from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -428,6 +434,10 @@ IMPORTANTE:
                 onRemove={() => removeCompetitor(comp.id)}
               />
             ))}
+            {/* Comparison Charts Section */}
+            {competitors.filter(c => analysis[c.id]).length >= 2 && (
+              <ComparisonCharts competitors={competitors} analysis={analysis} />
+            )}
           </div>
         )}
       </div>
@@ -1139,6 +1149,423 @@ function EngagementMetrics({ data }) {
           <div className="text-sm font-bold text-nude-900">{m.value}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// ============================================
+// COMPARISON CHARTS COMPONENT
+// ============================================
+
+const CHART_COLORS = [
+  "#2563eb", // blue
+  "#7c3aed", // purple
+  "#059669", // emerald
+  "#ea580c", // orange
+  "#db2777", // pink
+  "#0891b2", // cyan
+];
+
+const formatChartNumber = (n) => {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+  if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+  return String(n);
+};
+
+const parseEngagementRate = (str) => {
+  if (!str) return 0;
+  const num = parseFloat(str.replace("%", "").replace(",", "."));
+  return isNaN(num) ? 0 : num;
+};
+
+function ComparisonCharts({ competitors, analysis }) {
+  // Filter competitors that have analysis
+  const analyzedCompetitors = competitors.filter(c => analysis[c.id] && analysis[c.id].profile);
+
+  if (analyzedCompetitors.length < 2) return null;
+
+  // Prepare data for charts
+  const profileData = analyzedCompetitors.map((comp, idx) => {
+    const a = analysis[comp.id];
+    return {
+      name: `@${comp.handle}`,
+      handle: comp.handle,
+      color: CHART_COLORS[idx % CHART_COLORS.length],
+      followers: a.profile?.followers || 0,
+      following: a.profile?.following || 0,
+      posts_count: a.profile?.posts_count || 0,
+      avg_likes: a.engagement?.avg_likes || 0,
+      avg_comments: a.engagement?.avg_comments || 0,
+      avg_shares: a.engagement?.avg_shares || 0,
+      avg_saves: a.engagement?.avg_saves || 0,
+      engagement_rate: parseEngagementRate(a.engagement?.engagement_rate),
+      reach_avg: a.engagement?.reach_avg || 0,
+      overall_score: a.overall_score || 0,
+    };
+  });
+
+  // Chart 1: Followers Comparison (Bar Chart)
+  const followersChartData = profileData.map(d => ({
+    name: `@${d.handle}`,
+    followers: d.followers,
+    fullName: d.name,
+    color: d.color,
+  }));
+
+  // Chart 2: Engagement Rate Comparison (Bar Chart)
+  const engagementChartData = profileData.map(d => ({
+    name: `@${d.handle}`,
+    taxa: d.engagement_rate,
+    fullName: d.name,
+    color: d.color,
+  }));
+
+  // Chart 3: Overall Score (Radial Bar Chart)
+  const scoreChartData = profileData.map(d => ({
+    name: `@${d.handle}`,
+    score: d.overall_score,
+    color: d.color,
+  }));
+
+  // Chart 4: Content Performance (Grouped Bar - Likes, Comments, Shares)
+  const performanceChartData = profileData.map(d => ({
+    name: `@${d.handle}`,
+    Curtidas: d.avg_likes,
+    Comentários: d.avg_comments,
+    Compartilhamentos: d.avg_shares,
+    Salvamentos: d.avg_saves,
+    color: d.color,
+  }));
+
+  // Chart 5: Posts vs Followers (Scatter-like via Bar)
+  const activityChartData = profileData.map(d => ({
+    name: `@${d.handle}`,
+    Posts: d.posts_count,
+    Seguidores: d.followers,
+    color: d.color,
+  }));
+
+  // Chart 6: Engagement Breakdown (Pie Chart for top competitor)
+  const topCompetitor = profileData.reduce((max, d) => d.engagement_rate > max.engagement_rate ? d : max, profileData[0]);
+  const engagementBreakdown = [
+    { name: "Curtidas", value: topCompetitor.avg_likes, color: "#2563eb" },
+    { name: "Comentários", value: topCompetitor.avg_comments, color: "#7c3aed" },
+    { name: "Compartilhamentos", value: topCompetitor.avg_shares, color: "#059669" },
+    { name: "Salvamentos", value: topCompetitor.avg_saves, color: "#ea580c" },
+  ].filter(d => d.value > 0);
+
+  return (
+    <div className="space-y-6">
+      {/* Section Header */}
+      <div className="px-5 py-4 bg-white border-b border-nude-100 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gold-100 flex items-center justify-center">
+            <BarChart3 className="w-5 h-5 text-gold-600" />
+          </div>
+          <div>
+            <h3 className="font-semibold text-nude-900">Comparativo entre Concorrentes</h3>
+            <p className="text-xs text-nude-500">{analyzedCompetitors.length} perfis analisados</p>
+          </div>
+        </div>
+        <Badge variant="secondary" className="text-xs">
+          {analyzedCompetitors.length} concorrentes
+        </Badge>
+      </div>
+
+      {/* Chart Grid */}
+      <div className="px-5 pb-5 space-y-6">
+
+        {/* Row 1: Followers & Engagement Rate */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Followers Bar Chart */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Seguidores</h4>
+                </div>
+                <span className="text-xs text-nude-400">Total de seguidores</span>
+              </div>
+            </div>
+            <div className="p-4 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={followersChartData} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis type="number" tickFormatter={formatChartNumber} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} width={80} />
+                  <Tooltip
+                    formatter={(value) => [formatChartNumber(value), "Seguidores"]}
+                    contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                    labelFormatter={(name) => name}
+                  />
+                  <Legend />
+                  <Bar dataKey="followers" name="Seguidores" radius={[0, 4, 4, 0]}>
+                    {followersChartData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          {/* Engagement Rate Bar Chart */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <TrendingUpIcon className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Taxa de Engajamento</h4>
+                </div>
+                <span className="text-xs text-nude-400">% de engajamento médio</span>
+              </div>
+            </div>
+            <div className="p-4 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={engagementChartData} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis type="number" tickFormatter={(v) => v + "%"} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} width={80} />
+                  <Tooltip
+                    formatter={(value) => [value.toFixed(2) + "%", "Taxa de Engajamento"]}
+                    contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                    labelFormatter={(name) => name}
+                  />
+                  <Legend />
+                  <Bar dataKey="taxa" name="Taxa (%)" radius={[0, 4, 4, 0]}>
+                    {engagementChartData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        </div>
+
+        {/* Row 2: Overall Score (Radial) & Performance Grouped Bar */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Overall Score Radial Bars */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Award className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Score Geral</h4>
+                </div>
+                <span className="text-xs text-nude-400">Pontuação 0-100</span>
+              </div>
+            </div>
+            <div className="p-4">
+              <ResponsiveContainer width="100%" height={280}>
+                <RadialBarChart cx="50%" cy="50%" innerRadius={50} outerRadius={80} data={scoreChartData}>
+                  {scoreChartData.map((entry, index) => (
+                    <RadialBar
+                      key={entry.name}
+                      dataKey="score"
+                      name={entry.name}
+                      minAngle={15}
+                      background={{ fill: "#f1f5f9" }}
+                      stroke={entry.color}
+                      strokeWidth={10}
+                    >
+                      <LabelList
+                        dataKey="score"
+                        position="inside"
+                        formatter={(value) => value + "/100"}
+                        fontSize={12}
+                        fontWeight={600}
+                        fill="#0f172a"
+                      />
+                    </RadialBar>
+                  ))}
+                  <Legend
+                    layout="vertical"
+                    align="right"
+                    verticalAlign="bottom"
+                    iconType="circle"
+                    iconSize={8}
+                    wrapperStyle={{ paddingTop: 20 }}
+                  />
+                </RadialBarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          {/* Performance Grouped Bar Chart */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Performance por Métrica</h4>
+                </div>
+                <span className="text-xs text-nude-400">Médias por post</span>
+              </div>
+            </div>
+            <div className="p-4 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={performanceChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} />
+                  <YAxis tickFormatter={formatChartNumber} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    formatter={(value) => [formatChartNumber(value), "Média"]}
+                    contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  />
+                  <Legend layout="horizontal" align="center" verticalAlign="bottom" iconType="circle" iconSize={8} />
+                  {["Curtidas", "Comentários", "Compartilhamentos", "Salvamentos"].map((key, index) => (
+                    <Bar
+                      key={key}
+                      dataKey={key}
+                      name={key}
+                      stackId="a"
+                      radius={[4, 4, 0, 0]}
+                    >
+                      {performanceChartData.map((entry, i) => (
+                        <Cell key={`${key}-${i}`} fill={entry.color} opacity={index === 0 ? 1 : 0.6 + index * 0.1} />
+                      ))}
+                    </Bar>
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        </div>
+
+        {/* Row 3: Activity vs Reach & Top Performer Engagement Breakdown */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Posts vs Followers */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Atividade vs Alcance</h4>
+                </div>
+                <span className="text-xs text-nude-400">Posts vs Seguidores</span>
+              </div>
+            </div>
+            <div className="p-4 h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activityChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} />
+                  <YAxis tickFormatter={formatChartNumber} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    formatter={(value, name) => [formatChartNumber(value), name]}
+                    contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  />
+                  <Legend layout="horizontal" align="center" verticalAlign="bottom" iconType="circle" iconSize={8} />
+                  <Bar dataKey="Posts" name="Posts" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Seguidores" name="Seguidores" fill="#7c3aed" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          {/* Top Performer Engagement Breakdown - Pie Chart */}
+          <Card className="border-nude-200">
+            <div className="p-4 border-b border-nude-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Heart className="w-4 h-4 text-nude-600" />
+                  <h4 className="font-semibold text-nude-800">Engajamento do Líder</h4>
+                </div>
+                <span className="text-xs text-nude-400">@{topCompetitor.handle}</span>
+              </div>
+            </div>
+            <div className="p-4 h-64">
+              {engagementBreakdown.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={engagementBreakdown}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={50}
+                      outerRadius={80}
+                      fill="#8884d8"
+                      paddingAngle={2}
+                      dataKey="value"
+                      nameKey="name"
+                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                      labelLine={false}
+                    >
+                      {engagementBreakdown.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value) => [formatChartNumber(value), "Interações"]}
+                      contentStyle={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                    />
+                    <Legend layout="vertical" align="right" verticalAlign="middle" iconType="circle" iconSize={8} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex items-center justify-center h-full text-nude-400 text-sm">
+                  Sem dados de engajamento
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
+
+        {/* Summary Table */}
+        <Card className="border-nude-200">
+          <div className="p-4 border-b border-nude-100">
+            <h4 className="font-semibold text-nude-800 flex items-center gap-2">
+              <Table className="w-4 h-4 text-nude-600" />
+              Resumo Comparativo
+            </h4>
+          </div>
+          <div className="p-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-nude-200">
+                  <th className="text-left pb-2 font-semibold text-nude-600">Perfil</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Seguidores</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Posts</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Curtidas/Post</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Comentários/Post</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Engajamento</th>
+                  <th className="text-right pb-2 font-semibold text-nude-600">Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {profileData.map((d, idx) => (
+                  <tr key={d.handle} className="border-b border-nude-100 last:border-0 hover:bg-nude-50">
+                    <td className="py-2 font-medium text-nude-900 flex items-center gap-2">
+                      <span
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                        style={{ backgroundColor: d.color }}
+                      >
+                        {d.handle[0].toUpperCase()}
+                      </span>
+                      @{d.handle}
+                    </td>
+                    <td className="py-2 text-right text-nude-700">{formatChartNumber(d.followers)}</td>
+                    <td className="py-2 text-right text-nude-700">{formatChartNumber(d.posts_count)}</td>
+                    <td className="py-2 text-right text-nude-700">{formatChartNumber(d.avg_likes)}</td>
+                    <td className="py-2 text-right text-nude-700">{formatChartNumber(d.avg_comments)}</td>
+                    <td className="py-2 text-right font-semibold" style={{ color: d.engagement_rate >= 3 ? "#059669" : d.engagement_rate >= 1.5 ? "#d97706" : "#dc2626" }}>
+                      {d.engagement_rate.toFixed(2)}%
+                    </td>
+                    <td className="py-2 text-right font-bold" style={{
+                      color: d.overall_score >= 70 ? "#059669" : d.overall_score >= 40 ? "#d97706" : "#dc2626"
+                    }}>
+                      {d.overall_score}/100
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+      </div>
     </div>
   );
 }
