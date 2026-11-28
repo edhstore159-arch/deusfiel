@@ -28,6 +28,9 @@ import {
   Edit3,
   Copy,
   CheckCircle2,
+  Wand2,
+  RefreshCw,
+  Brain,
 } from "lucide-react";
 import { Button } from "@/kenia/components/ui/button";
 import { Textarea } from "@/kenia/components/ui/textarea";
@@ -397,6 +400,90 @@ export default function JuizVirtual() {
     } finally {
       setImprovingPrompt(false);
     }
+  };
+
+  // Auto-correct the last assistant response using training-ai auto_correct
+  const autoCorrectSentence = async () => {
+    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!lastAssistantMsg || loading) return;
+
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+    const caseContext = lastUserMsg?.content || "";
+
+    setImprovingSentence(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("training-ai", {
+        body: {
+          action: "auto_correct",
+          mode: "judge",
+          area: area || "civel",
+          case_text: caseContext,
+          response: lastAssistantMsg.content,
+        },
+      });
+
+      if (error) throw new Error(error.message);
+      if (data?.corrected_response) {
+        // Replace the last assistant message with corrected version
+        setMessages((prev) => {
+          const copy = [...prev];
+          const lastIdx = copy.findLastIndex((m) => m.role === "assistant");
+          if (lastIdx >= 0) {
+            copy[lastIdx] = { ...copy[lastIdx], content: data.corrected_response };
+          }
+          return copy;
+        });
+        toast.success("Sentença corrigida automaticamente!");
+      } else {
+        toast.error("Não foi possível corrigir automaticamente");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(`Erro ao corrigir: ${msg}`);
+    } finally {
+      setImprovingSentence(false);
+    }
+  };
+
+  // Improve the last assistant response (lightweight improvement)
+  const improveSentence = async () => {
+    const lastAssistantMsg = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!lastAssistantMsg || improvingSentence) return;
+
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+    const caseContext = lastUserMsg?.content || "";
+
+    setImprovingSentence(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("training-ai", {
+        body: {
+          action: "improve_judge_sentence",
+          mode: "judge",
+          area: area || "civel",
+          case_text: caseContext,
+          response: lastAssistantMsg.content,
+        },
+      });
+
+      if (error) throw new Error(error.message);
+      if (data?.corrected_response) {
+        setImprovedSentence(data.corrected_response);
+        setShowImprovedSentence(true);
+        toast.success("Sentença melhorada gerada!");
+      } else {
+        toast.error("Não foi possível melhorar a sentença");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(`Erro ao melhorar sentença: ${msg}`);
+    } finally {
+      setImprovingSentence(false);
+    }
+  };
+
+  // Improve prompt (alias for generatePrompt - more descriptive name)
+  const improvePrompt = async () => {
+    await generatePrompt();
   };
 
   const selectedAgent = AGENTS.find((a) => a.id === model);

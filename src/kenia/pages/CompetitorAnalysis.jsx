@@ -235,6 +235,40 @@ IMPORTANTE:
 - engagement_rate como string com % (ex: "3.2%")
 - media_type: "video" para reels, "image" para posts/carousels`;
 
+      // Robust JSON extraction with bracket balancing
+      const extractJSON = (text) => {
+        if (!text) return null;
+        let start = -1;
+        let depth = 0;
+        let inString = false;
+        let escape = false;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (inString) {
+            if (escape) escape = false;
+            else if (ch === '\\') escape = true;
+            else if (ch === '"') inString = false;
+          } else {
+            if (ch === '"') inString = true;
+            else if (ch === '{') {
+              if (depth === 0 && start === -1) start = i;
+              depth++;
+            } else if (ch === '}') {
+              if (depth > 0) depth--;
+              if (depth === 0 && start !== -1) {
+                const candidate = text.slice(start, i + 1);
+                try { return JSON.parse(candidate); } catch {}
+                start = -1; // try next object
+              }
+            }
+          }
+        }
+        // Fallback: simple regex match
+        const m = text.match(/\{[\s\S]*\}/);
+        if (m) try { return JSON.parse(m[0]); } catch {}
+        return null;
+      };
+
       const resp = await fetch(`${supaUrl}/functions/v1/judge-ai`, {
         method: "POST",
         headers: {
@@ -279,12 +313,10 @@ IMPORTANTE:
         acc = j?.choices?.[0]?.message?.content || j?.content || JSON.stringify(j);
       }
 
-      let parsed;
-      try {
-        const jsonMatch = acc.match(/\{[\s\S]*\}/);
-        parsed = JSON.parse(jsonMatch ? jsonMatch[0] : acc);
-      } catch {
-        throw new Error("Resposta da IA não é JSON válido");
+      // Try robust extraction first, then fallback
+      let parsed = extractJSON(acc);
+      if (!parsed) {
+        throw new Error("Resposta da IA não é JSON válido: " + acc.slice(0, 200));
       }
 
       setAnalysis((prev) => ({
