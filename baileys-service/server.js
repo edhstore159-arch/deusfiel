@@ -297,9 +297,14 @@ function authMiddleware(req, res, next) {
   next();
 }
 
+// Root route for health check
+app.get("/", (_req, res) => res.json({ ok: true, service: "baileys", version: "1.0.0" }));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "baileys" }));
 
-app.get("/status", authMiddleware, (_req, res) => {
+// Frontend expects paths under /api/whatsapp/baileys/
+const BAILEYS_PREFIX = "/api/whatsapp/baileys";
+
+app.get(`${BAILEYS_PREFIX}/status`, authMiddleware, (_req, res) => {
   res.json({
     ok: true,
     connected: connectionState === "open",
@@ -310,7 +315,7 @@ app.get("/status", authMiddleware, (_req, res) => {
   });
 });
 
-app.get("/qr", authMiddleware, (_req, res) => {
+app.get(`${BAILEYS_PREFIX}/qr`, authMiddleware, (_req, res) => {
   const qrAgeMs = qrGeneratedAt ? Date.now() - qrGeneratedAt : null;
   res.json({
     ok: true,
@@ -324,10 +329,59 @@ app.get("/qr", authMiddleware, (_req, res) => {
 });
 
 /**
- * POST /restart — força nova sessão (apaga auth_info + reinicia).
- * Útil quando QR expirou várias vezes ou Baileys ficou travado.
- * IDÊNTICO a /logout mas com nome mais claro pra UX.
+ * POST /reconnect — força nova sessão (apaga auth_info + reinicia).
+ * Matches frontend endpoint EP_RESTART = "/api/whatsapp/baileys/reconnect"
  */
+app.post(`${BAILEYS_PREFIX}/reconnect`, authMiddleware, async (_req, res) => {
+  try {
+    if (sock) {
+      try { await sock.end(); } catch (_) {}
+    }
+    const fs = require("fs");
+    try {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+    } catch (_) {}
+    qrRaw = null;
+    qrDataUri = null;
+    qrGeneratedAt = null;
+    connectionState = "close";
+    lastError = null;
+    me = null;
+    reconnectAttempts = 0;
+    jidRouteCache.clear();
+    setTimeout(startSock, 1000);
+    res.json({ ok: true, message: "Sessão zerada. Em ~5s aparece um novo QR." });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.post(`${BAILEYS_PREFIX}/logout`, authMiddleware, async (_req, res) => {
+  try {
+    if (sock) {
+      try {
+        await sock.logout();
+      } catch (_) {}
+    }
+    const fs = require("fs");
+    try {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+    } catch (_) {}
+    qrRaw = null;
+    qrDataUri = null;
+    connectionState = "close";
+    me = null;
+    jidRouteCache.clear();
+    setTimeout(startSock, 1500);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// Keep /restart as alias for backward compatibility
 app.post("/restart", authMiddleware, async (_req, res) => {
   try {
     if (sock) {
