@@ -3656,20 +3656,20 @@ app.post("/api/chat/multi-modelo", async (req, res) => {
         }
 
         if (!orResult?.ok) {
-          console.warn("[multi-modelo] OpenRouter/Zen indisponíveis, usando Pollinations");
-          orResult = await callPollinations(messages, { userText });
+          console.warn("[multi-modelo] OpenRouter/Zen indisponíveis, usando gateway (chat-ai)");
+          // Fall through to gateway logic below
+        } else {
+          if (!orResult?.ok) throw new Error(orResult?.error || "OpenRouter failed");
+          if (stream) {
+            res.setHeader("Content-Type", "text/event-stream");
+            res.setHeader("Cache-Control", "no-cache");
+            res.setHeader("Connection", "keep-alive");
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: orResult.reply } }] })}\n\n`);
+            res.end();
+            return;
+          }
+          return res.json({ response: orResult.reply });
         }
-
-        if (!orResult?.ok) throw new Error(orResult?.error || "OpenRouter failed");
-        if (stream) {
-          res.setHeader("Content-Type", "text/event-stream");
-          res.setHeader("Cache-Control", "no-cache");
-          res.setHeader("Connection", "keep-alive");
-          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: orResult.reply } }] })}\n\n`);
-          res.end();
-          return;
-        }
-        return res.json({ response: orResult.reply });
       }
     }
     if (provider === "zen") {
