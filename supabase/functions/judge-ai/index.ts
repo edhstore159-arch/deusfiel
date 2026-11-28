@@ -4,6 +4,40 @@ import { getEvolvedPrompt } from "../_shared/prompts.ts";
 import { chatCompletion, chatEmergent } from "../_shared/llm.ts";
 import { JUDGE_BASE_PROMPT, AREA_PROMPTS } from "../_shared/judge_prompt.ts";
 
+// Rough token estimation (PT-BR ~ 1.3 tokens per word, 4 chars per token)
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 3.5);
+}
+
+function truncateMessages(messages: Array<{ role: string; content: string }>, maxTokens: number): Array<{ role: string; content: string }> {
+  // Keep system prompt separate, only truncate user/assistant messages
+  const systemMsgs = messages.filter(m => m.role === "system");
+  const otherMsgs = messages.filter(m => m.role !== "system");
+
+  let totalTokens = systemMsgs.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+  const result: Array<{ role: string; content: string }> = [...systemMsgs];
+
+  // Add messages from newest to oldest until we hit the limit
+  for (let i = otherMsgs.length - 1; i >= 0; i--) {
+    const msg = otherMsgs[i];
+    const msgTokens = estimateTokens(msg.content);
+    if (totalTokens + msgTokens > maxTokens && result.length > systemMsgs.length) {
+      // Add a summary notice instead of more old messages
+      const remaining = otherMsgs.slice(0, i + 1);
+      if (remaining.length > 0) {
+        result.splice(systemMsgs.length, 0, {
+          role: "system",
+          content: `[AVISO: ${remaining.length} mensagens anteriores foram omitidas por limite de contexto. A conversa continua a partir da mensagem mais recente abaixo.]`
+        });
+      }
+      break;
+    }
+    result.splice(systemMsgs.length, 0, msg);
+    totalTokens += msgTokens;
+  }
+  return result;
+}
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -33,7 +67,7 @@ async function tryClaudeFCC(systemMsg: string, userMsg: string): Promise<string>
       signal: controller.signal,
       body: JSON.stringify({
         model: FCC_MODEL,
-        max_tokens: 2000,
+        max_tokens: 16000,
         stream: false,
         system: systemMsg,
         messages: [{ role: "user", content: userMsg }],
@@ -65,7 +99,8 @@ async function tryEmergentFirst(systemMsg: string, userMsg: string, model: strin
     ],
     model,
     temperature: 0.3,
-    maxTokens: 8192,
+    maxTokens: 16000,
+    timeoutMs: 300000,
     allowEmergent: true,
   });
   if (result.ok) {
@@ -109,7 +144,7 @@ async function zenChat(system: string, user: string): Promise<{ ok: true; text: 
   const candidates = ["mimo-v2.5-free", "deepseek-v4-flash-free", "big-pickle"];
   for (const candidate of candidates) {
     const controller = new AbortController();
-    const zenTimeout = setTimeout(() => controller.abort(), 180000);
+    const zenTimeout = setTimeout(() => controller.abort(), 300000);
     try {
       const resp = await fetch(ZEN_BASE, {
         method: "POST",
@@ -148,7 +183,7 @@ async function tryStreamZen(
   system: string,
   user: string,
   controller: ReadableStreamDefaultController<any>,
-  firstChunkMs = 90000,
+  firstChunkMs = 180000,
 ): Promise<"ok" | "fallback"> {
   if (!ZEN_KEY) return "fallback";
   const patchedSystem = `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Responda apenas com a resposta final.\n\n${system}`;
@@ -289,7 +324,7 @@ async function pipeFCCStream(
 }
 
 // Streama a resposta diretamente do FCC, com retry em 429 e timeout só no 1º chunk.
-// max_tokens baixo evita o stall >120s do backend (o limite não é respeitado).
+// max_tokens alto permite sentenças completas (16000 = padrão para sentenças longas).
 async function tryStreamFCC(
   systemMsg: string,
   userMsg: string,
@@ -300,8 +335,8 @@ async function tryStreamFCC(
   const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
   const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-3-freecc-no-thinking/opencode/nemotron-3-ultra-free";
   if (!FCC_BASE_URL) return "fallback";
-  const FIRST_CHUNK_MS = opts.firstChunkMs ?? 60000;
-  const MAX_TOKENS = opts.maxTokens ?? 8000;
+  const FIRST_CHUNK_MS = opts.firstChunkMs ?? 120000;
+  const MAX_TOKENS = opts.maxTokens ?? 16000;
   for (let attempt = 0; attempt < 3; attempt++) {
     const ac = new AbortController();
     const firstChunkTimer = setTimeout(() => ac.abort(), FIRST_CHUNK_MS);
@@ -444,6 +479,10 @@ Deno.serve(async (req) => {
       }];
     }
 
+    // Truncate messages to fit context window (reserve ~16k for output, use ~100k for input on 128k models)
+    const MAX_INPUT_TOKENS = 100000;
+    finalMessages = truncateMessages(finalMessages, MAX_INPUT_TOKENS);
+
     // Multi-step: first identify themes, then full analysis
     const isZen = model === "big-pickle" || model === "zen";
     const systemMsg = systemPrompt;
@@ -471,7 +510,7 @@ Deno.serve(async (req) => {
             }
             if (!streamed && hasFCC) {
               console.warn("[judge-ai] Zen streaming falhou, tentando FCC...");
-              streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 20000, maxTokens: 500 })) === "ok";
+              streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 45000, maxTokens: 16000 })) === "ok";
             } else if (!streamed && !hasFCC) {
               console.warn("[judge-ai] FCC_BASE_URL não configurada, pulando FCC streaming");
             }
@@ -491,7 +530,7 @@ Deno.serve(async (req) => {
             // 2. Tentar FCC streaming se disponível
             if (!streamed && hasFCC) {
               console.warn("[judge-ai] Zen streaming falhou/indisponível, tentando FCC...");
-              streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 30000, maxTokens: 500 })) === "ok";
+              streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 45000, maxTokens: 16000 })) === "ok";
             } else if (!streamed && !hasFCC) {
               console.warn("[judge-ai] FCC_BASE_URL não configurada, pulando FCC streaming");
             }
@@ -521,8 +560,8 @@ Deno.serve(async (req) => {
               ],
               model: "anthropic/claude-haiku-4-5",
               temperature: 0.3,
-              maxTokens: 8192,
-              timeoutMs: 60000,
+              maxTokens: 16000,
+              timeoutMs: 300000,
             });
           } catch (chatErr) {
             console.error("[judge-ai] chatCompletion threw:", chatErr);

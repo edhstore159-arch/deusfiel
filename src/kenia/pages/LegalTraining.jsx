@@ -1523,7 +1523,7 @@ function LegalTraining() {
       </div>
 
         {/* Desktop layout */}
-        <div className="flex-1 min-h-0 hidden lg:grid lg:grid-cols-5 gap-3 w-full">
+        <div className="flex-1 min-h-0 hidden lg:grid lg:grid-cols-3 xl:grid-cols-5 gap-3 w-full">
         {/* Left: Config or History */}
         <Card className="flex flex-col col-span-3 min-w-0 shrink-0">
           <div className="px-4 py-3 border-b flex items-center gap-2">
@@ -2817,9 +2817,9 @@ function LegalTraining() {
       </TabsContent>
 
       <TabsContent value="conversas" className="flex-1 min-h-0 mt-2 flex flex-col">
-        <div className="h-full max-lg:hidden flex gap-3 overflow-hidden">
+        <div className="h-full max-lg:hidden grid grid-cols-[220px_1fr_240px] gap-3 overflow-hidden">
           {/* Col 1: Conversations list */}
-          <div className="w-[220px] shrink-0 flex flex-col border border-border rounded-xl bg-card overflow-hidden">
+          <div className="flex flex-col border border-border rounded-xl bg-card overflow-hidden">
             <div className="p-2.5 border-b border-border">
               <h2 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                 Conversas ({waConversations.length})
@@ -2988,7 +2988,7 @@ function LegalTraining() {
           </div>
 
           {/* Col 3: Training panel — compacto */}
-          <div className="w-[240px] shrink-0 flex flex-col border border-border rounded-xl bg-card overflow-hidden">
+          <div className="flex flex-col border border-border rounded-xl bg-card overflow-hidden">
             <div className="p-2.5 border-b border-border">
               <div className="flex items-center gap-2">
                 <GraduationCap className="w-3.5 h-3.5 text-gold-600" />
@@ -3221,8 +3221,8 @@ function LegalTraining() {
       </TabsContent>
 
       <TabsContent value="relatorios" className="flex-1 min-h-0 mt-2">
-        <div className="h-full flex gap-3 overflow-hidden">
-          <div className="w-[320px] shrink-0 flex flex-col border border-border rounded-xl bg-card overflow-hidden">
+        <div className="h-full grid grid-cols-[320px_1fr] gap-3 overflow-hidden">
+          <div className="flex flex-col border border-border rounded-xl bg-card overflow-hidden">
             <div className="p-3 border-b border-border flex items-center justify-between">
               <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Relatórios do Juiz ({judgeReports.length})

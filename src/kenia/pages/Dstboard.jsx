@@ -844,8 +844,8 @@ function ChecklistView({
 /* ──────────────────────────────────────────── */
 function AgentsView({ agents }) {
   return (
-    <div className="flex-1 overflow-auto p-6">
-      <div className="max-w-5xl mx-auto">
+    <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+      <div className="w-full">
         <div className="mb-6">
           <div className="overline text-gold-600">Inteligência</div>
           <h1 className="font-serif text-2xl text-nude-900 mt-1 flex items-center gap-2">
@@ -856,7 +856,7 @@ function AgentsView({ agents }) {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {agents.map((a) => (
             <Card
               key={a.id}
@@ -928,8 +928,8 @@ function LawyersView() {
   };
 
   return (
-    <div className="flex-1 overflow-auto p-6">
-      <div className="max-w-6xl mx-auto">
+    <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+      <div className="w-full">
         <div className="mb-6">
           <div className="overline text-gold-600">Equipe</div>
           <h1 className="font-serif text-2xl text-nude-900 mt-1 flex items-center gap-2">
@@ -940,7 +940,7 @@ function LawyersView() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
           {LAWYERS.map((lawyer) => {
             const c = LAWYER_COLORS[lawyer.color] || LAWYER_COLORS.blue;
 
@@ -1075,8 +1075,8 @@ function AnalisesView() {
   }
 
   return (
-    <div className="flex-1 overflow-auto p-6">
-      <div className="max-w-6xl mx-auto">
+    <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+      <div className="w-full">
         <div className="mb-6">
           <div className="overline text-gold-600">Pareceres</div>
           <h1 className="font-serif text-2xl text-nude-900 mt-1 flex items-center gap-2">
@@ -1096,7 +1096,7 @@ function AnalisesView() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
             {opinions.map((op) => {
               const st = statusColors[op.status] || statusColors.em_analise;
               const pr = priorityColors[op.priority] || priorityColors.normal;
@@ -1270,7 +1270,7 @@ function ChecklistDetail({ process, toggleCheck, expandedCats, toggleCategory, m
   const totalProgress = calcTotalProgress(process);
 
   return (
-    <div className="p-6 max-w-4xl mx-auto print-area">
+    <div className="p-4 sm:p-6 lg:p-8 print-area">
       {/* Process header */}
       <div className="mb-6">
         <div className="flex items-center justify-between gap-4 mb-2">
@@ -1617,8 +1617,8 @@ function CriativosView() {
   }
 
   return (
-    <div className="flex-1 overflow-auto p-6">
-      <div className="max-w-6xl mx-auto">
+    <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+      <div className="w-full">
         <div className="mb-6">
           <div className="overline text-gold-600">Criativos</div>
           <h1 className="font-serif text-2xl text-nude-900 mt-1 flex items-center gap-2">
@@ -1675,7 +1675,7 @@ function CriativosView() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
             {filteredItems.map((item) => {
               const src = imageSrc(item);
               const isFusion = item.kind === "fusion";

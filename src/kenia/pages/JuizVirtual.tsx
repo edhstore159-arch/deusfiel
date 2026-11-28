@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import {
   Gavel,
@@ -216,6 +216,11 @@ export default function JuizVirtual() {
     setAttachments([]);
     setLoading(true);
 
+    // Use ref to accumulate streaming content and batch updates
+    const streamingContentRef = { current: "" };
+    let lastUpdate = 0;
+    const UPDATE_INTERVAL_MS = 50; // Batch updates every 50ms
+
     try {
       const outgoing = buildOutgoingMessages(next.slice(0, -1));
       const res = await fetch(FN_URL, {
@@ -241,7 +246,6 @@ export default function JuizVirtual() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
-      let assistant = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -258,19 +262,30 @@ export default function JuizVirtual() {
             const json = JSON.parse(payload);
             const delta = json?.choices?.[0]?.delta?.content;
             if (delta) {
-              assistant += delta;
-              setMessages((prev) => {
-                const copy = [...prev];
-                copy[copy.length - 1] = { role: "assistant", content: assistant };
-                return copy;
-              });
-              queueMicrotask(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
+              streamingContentRef.current += delta;
+              const now = Date.now();
+              // Batch updates to avoid excessive re-renders
+              if (now - lastUpdate >= UPDATE_INTERVAL_MS) {
+                lastUpdate = now;
+                setMessages((prev) => {
+                  const copy = [...prev];
+                  copy[copy.length - 1] = { role: "assistant", content: streamingContentRef.current };
+                  return copy;
+                });
+                queueMicrotask(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
+              }
             }
           } catch {
             /* ignore parse errors */
           }
         }
       }
+      // Final update with complete content
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: "assistant", content: streamingContentRef.current };
+        return copy;
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(msg);

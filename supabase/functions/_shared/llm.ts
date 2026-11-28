@@ -45,9 +45,9 @@ function isEmergentAllowed(opts: ChatOptions): boolean {
 
 const EMERGENT_EXTERNAL_ACCESS_DENIED = "UK_EXTERNAL_ACCESS_NOT_ELIGIBLE";
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 20000) {
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 300000) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Math.max(3000, timeoutMs));
+  const timeout = setTimeout(() => controller.abort(), Math.max(60000, timeoutMs));
   try {
     return await fetch(url, { ...init, signal: init.signal || controller.signal });
   } finally {
@@ -375,7 +375,7 @@ async function chatLovable(opts: ChatOptions) {
         ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
         ...(typeof opts.maxTokens === "number" ? { max_tokens: opts.maxTokens } : {}),
       }),
-    }, opts.timeoutMs || 20000);
+    }, opts.timeoutMs || 300000);
     if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text() };
     return { ok: true as const, data: await resp.json(), provider: "lovable", model };
   } catch (error) {
@@ -408,7 +408,7 @@ async function chatLovableOpenAIResponses(opts: ChatOptions, model: string) {
         ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
         ...(typeof opts.maxTokens === "number" ? { max_output_tokens: opts.maxTokens } : {}),
       }),
-    }, opts.timeoutMs || 20000);
+    }, opts.timeoutMs || 300000);
     if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text(), model };
     const data = await resp.json();
     const content = extractResponsesText(data);
@@ -510,7 +510,7 @@ async function chatGemini(opts: ChatOptions) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }, opts.timeoutMs || 20000);
+    }, opts.timeoutMs || 300000);
     if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text() };
     const data = await resp.json();
     const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || "").join("") || "";
@@ -542,7 +542,7 @@ export async function chatEmergent(opts: ChatOptions) {
         ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
         ...(typeof opts.maxTokens === "number" ? { max_tokens: opts.maxTokens } : {}),
       }),
-    }, opts.timeoutMs || 20000);
+    }, opts.timeoutMs || 300000);
     if (!resp.ok) {
       lastStatus = resp.status;
       lastError = await resp.text();
@@ -618,7 +618,7 @@ async function chatOllama(opts: ChatOptions) {
     return { ok: false as const, status: 0, error: "OLLAMA_URL precisa ser uma URL pública acessível pelo backend" };
   }
   const controller = new AbortController();
-  const timeoutMs = Math.max(4000, Math.min(30000, opts.timeoutMs || Number(Deno.env.get("OLLAMA_CHAT_TIMEOUT_MS") || 30000)));
+  const timeoutMs = Math.max(60000, Math.min(300000, opts.timeoutMs || Number(Deno.env.get("OLLAMA_CHAT_TIMEOUT_MS") || 300000)));
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(`${OLLAMA_URL}/api/chat`, {
@@ -678,13 +678,13 @@ async function chatClaudeFCC(opts: ChatOptions) {
       },
       body: JSON.stringify({
         model: FCC_MODEL,
-        max_tokens: opts.maxTokens || 2000,
+        max_tokens: opts.maxTokens || 16000,
         stream: false,
         system: systemMessages.join("\n\n"),
         messages: apiMessages,
         ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
       }),
-    }, opts.timeoutMs || 25000);
+    }, opts.timeoutMs || 300000);
     if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text() };
     const data = await resp.json();
     const textBlock = (data?.content || []).find((b: any) => b.type === "text");
