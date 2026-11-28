@@ -549,11 +549,22 @@ Deno.serve(async (req: Request) => {
         console.log("[training-ai] generate_case Gemini falhou, tentando fallback...");
         const fallbackResult = await aiChat({ messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userContent }], temperature: 0.7, maxTokens: 1200 });
         if (fallbackResult.ok) {
-          return new Response(JSON.stringify(fallbackResult.data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          const rawText = fallbackResult.data?.choices?.[0]?.message?.content || "";
+          const parsed = parseJsonResponse(rawText);
+          if (parsed) {
+            const case_data = parsed.case_data || parsed;
+            return new Response(JSON.stringify({ case_data, provider: fallbackResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          }
         }
         return new Response(JSON.stringify({ error: "Falha ao gerar caso", details: fallbackResult.error }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
-      return new Response(JSON.stringify(caseResult.data), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const rawText = caseResult.data?.choices?.[0]?.message?.content || "";
+      const parsed = parseJsonResponse(rawText);
+      if (parsed) {
+        const case_data = parsed.case_data || parsed;
+        return new Response(JSON.stringify({ case_data, provider: caseResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ error: "Falha ao parsear resposta da IA", debug: rawText.slice(0, 500), provider: caseResult.provider }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     } else if (action === "generate_lawyer_response") {
       // Apenas gera a resposta do advogado/juiz production para referência
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");

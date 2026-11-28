@@ -169,8 +169,14 @@ export default function WhatsAppSettings() {
           }
           return normalized;
         });
-        // Só busca QR depois de confirmada a desconexão, evitando piscar QR à toa
-        if (disconnectCountRef.current >= MAX_DISCONNECTS_BEFORE_OFFLINE) {
+        // Busca QR imediatamente se o backend indica que está gerando ou tem QR disponível
+        // Não espera 5 falhas - isso travava a UI quando o backend demora pra gerar QR
+        const shouldFetchQr =
+          normalized.state === 'connecting' ||
+          normalized.qrAvailable === true ||
+          disconnectCountRef.current >= MAX_DISCONNECTS_BEFORE_OFFLINE;
+
+        if (shouldFetchQr) {
           try {
             const { data: qr } = await api.get("/whatsapp/baileys/qr");
             setBaileysQr(qr);
@@ -233,7 +239,14 @@ export default function WhatsAppSettings() {
         toast.info("Sidecar reiniciado — aguardando QR...");
       }
       setBaileysStatus(data);
-      setTimeout(pollBaileys, 1500);
+      // Força busca de QR imediatamente após reconectar
+      setTimeout(async () => {
+        try {
+          const { data: qr } = await api.get("/whatsapp/baileys/qr");
+          setBaileysQr(qr);
+        } catch {}
+        pollBaileys();
+      }, 1500);
     } catch {
       toast.error("Erro ao reconectar — verifique logs do backend");
     } finally {

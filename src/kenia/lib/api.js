@@ -1488,7 +1488,7 @@ liveApi.interceptors.response.use(
   }
 );
 
-const cloudFirstGetPaths = new Set(["/appointments", "/legal-deadlines", "/creatives", "/whatsapp/default-prompt", "/legislation/today", "/admin/case-analyses"]);
+const cloudFirstGetPaths = new Set(["/appointments", "/legal-deadlines", "/creatives", "/whatsapp/default-prompt", "/legislation/today", "/admin/case-analyses", "/whatsapp/config"]);
 const cloudFirstPostPaths = new Set(["/chat/message", "/creatives/generate", "/creatives/fuse-images", "/creatives/edit", "/appointments", "/legal-deadlines", "/legal-deadlines/sync", "/leads", "/public/leads"]);
 const staticOnlyMutationPrefixes = ["/leads/"];
 const liveFirstWithStaticFallbackPostPaths = new Set([]);
@@ -1501,6 +1501,10 @@ const fallbackToStaticPostPaths = new Set(["/debug/instruction"]);
 const fallbackToStaticGetPaths = new Set([
   "/leads",
   "/whatsapp/contacts",
+  "/whatsapp/config",
+  "/whatsapp/logs",
+  "/whatsapp/baileys/status",
+  "/whatsapp/baileys/qr",
   "/processes",
   "/finance/transactions",
   "/crm/stages",
@@ -1520,6 +1524,10 @@ const isEmptyPayload = (data) => {
 const backendSafeGetPaths = new Set([
   "/whatsapp/qr",
   "/whatsapp/qr/image",
+  "/whatsapp/config",
+  "/whatsapp/logs",
+  "/whatsapp/baileys/status",
+  "/whatsapp/baileys/qr",
 ]);
 
 export const api = HAS_BACKEND

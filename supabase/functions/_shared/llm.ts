@@ -34,12 +34,16 @@ const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
 
 // Emergent é o provedor primário quando habilitado via EMERGENT_ENABLED.
 // FCC é usado como fallback quando Emergent não está disponível.
+// NOTA: A chave Emergent Universal Key só funciona fora de apps Emergent
+// se houver $5+ em compras lifetime. Caso contrário, retorna 403 UK_EXTERNAL_ACCESS_NOT_ELIGIBLE.
 function isEmergentAllowed(opts: ChatOptions): boolean {
   if (opts.allowEmergent === true) return true;
   if (opts.preferProvider === "emergent") return true;
   if (Deno.env.get("EMERGENT_ENABLED") === "true") return true;
   return false;
 }
+
+const EMERGENT_EXTERNAL_ACCESS_DENIED = "UK_EXTERNAL_ACCESS_NOT_ELIGIBLE";
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 20000) {
   const controller = new AbortController();
@@ -546,6 +550,11 @@ export async function chatEmergent(opts: ChatOptions) {
         console.warn(`⚠️ Emergent rejeitou o modelo ${model}, tentando próximo:`, resp.status, lastError.slice(0, 180));
         continue;
       }
+      // UK_EXTERNAL_ACCESS_NOT_ELIGIBLE = chave Emergent não funciona fora de apps Emergent sem $5+ lifetime
+      if (lastError.includes(EMERGENT_EXTERNAL_ACCESS_DENIED) || lastError.includes("UK_EXTERNAL_ACCESS_NOT_ELIGIBLE")) {
+        console.warn("⚠️ Emergent: chave Universal Key sem acesso externo (precisa $5+ lifetime purchases). Caindo para fallback.");
+        return { ok: false as const, status: 403, error: "Emergent external access denied - fallback to other providers", model };
+      }
       return { ok: false as const, status: resp.status, error: lastError, model };
     }
     return { ok: true as const, data: await resp.json(), provider: "emergent", model };
@@ -805,6 +814,7 @@ async function imageEmergent(opts: ImageOptions) {
   const safePrompt = opts.prompt;
   const models = ["vertex_ai/gemini-2.5-flash-image", "vertex_ai/gemini-3.1-flash-image-preview"];
   let lastError = "";
+  const isExternalAccessDenied = (value: string) => /UK_EXTERNAL_ACCESS_NOT_ELIGIBLE|external.*access.*denied|Universal Key.*outside.*Emergent/i.test(value);
   for (const model of models) {
     const resp = await fetchWithTimeout("https://integrations.emergentagent.com/llm/chat/completions", {
       method: "POST",
@@ -816,7 +826,12 @@ async function imageEmergent(opts: ImageOptions) {
       }),
     }, 45000);
     if (!resp.ok) {
-      lastError = `Emergent ${model} ${resp.status}: ${(await resp.text()).slice(0, 240)}`;
+      const txt = (await resp.text()).slice(0, 240);
+      lastError = `Emergent ${model} ${resp.status}: ${txt}`;
+      if (isExternalAccessDenied(txt)) {
+        console.warn("⚠️ Emergent images: chave Universal Key sem acesso externo");
+        return { ok: false as const, error: "Emergent external access denied - fallback to other providers" };
+      }
       continue;
     }
     const data = await resp.json();

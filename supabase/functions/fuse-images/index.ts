@@ -351,7 +351,7 @@ Deno.serve(async (req) => {
         })()
       : null;
 
-    const result = await generateWithNanoBanana({ prompt: fullPrompt, imageUrls, mode: runMode, outputPreset });
+    const result = await generateWithNanoBanana({ prompt: fullPrompt, imageUrls, mode: runMode, outputPreset, preferProvider: "auto" });
 
     if (!result.url) {
       return new Response(JSON.stringify({ ok: false, error: result.error || 'Sem imagem gerada' }), {

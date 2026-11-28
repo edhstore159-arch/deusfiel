@@ -43,6 +43,43 @@ Deno.serve(async (req: Request) => {
     const contextParts: string[] = [];
     contextParts.push(`TIPO DE DOCUMENTO: ${documentType}`);
 
+    // Template pré-preenchido para tipos comuns
+    const templates: Record<string, string> = {
+      "Petição Inicial": `
+TEMPLATE BASE PARA PETIÇÃO INICIAL:
+- Cabeçalho: Endereçamento ao Juízo competente
+- Qualificação das partes (autor e réu)
+- Fatos: Narrativa cronológica dos acontecimentos
+- Fundamentação: Dispositivos legais, jurisprudência, doutrina
+- Pedidos: Específicos, claros e fundamentados
+- Dispositivo: "Termos em que pede deferimento"
+- Assinatura: Advogado, OAB, endereço profissional
+`,
+      "Contestação": `
+TEMPLATE BASE PARA CONTESTAÇÃO:
+- Cabeçalho: Endereçamento ao Juízo
+- Preliminares (se houver): incompetência, ilegitimidade, etc.
+- Mérito: Impugnação ponto a ponto dos fatos e fundamentos da inicial
+- Provas: Requerimento de provas (documental, testemunhal, pericial)
+- Pedidos: Improcedência total ou parcial, ou procedência dos pedidos contrapostos
+- Dispositivo e assinatura
+`,
+      "Recurso de Apelação": `
+TEMPLATE BASE PARA RECURSO DE APELAÇÃO:
+- Cabeçalho: Endereçamento ao Tribunal competente
+- Qualificação das partes
+- Dos fatos: Síntese do processo
+- Do direito: Análise dos erros da sentença (fato e direito)
+- Dos pedidos: Reforma ou anulação da sentença
+- Dispositivo e assinatura
+`,
+    };
+
+    const template = templates[documentType] || "";
+    if (template) {
+      contextParts.push(`\n${template}`);
+    }
+
     if (Object.keys(projectFiles).length > 0) {
       contextParts.push(`\nARQUIVOS EXISTENTES NO PROJETO:\n${Object.entries(projectFiles).map(([k, v]) => `--- ${k} ---\n${String(v).slice(0, 3000)}`).join("\n\n")}`);
     }
@@ -51,17 +88,23 @@ Deno.serve(async (req: Request) => {
 
     const messages = [
       { role: "system", content: systemMsg },
-      ...history.slice(-15).map((m) => ({ role: m.content })),
+      ...history.slice(-15).map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: message },
     ];
 
     console.log("[document-builder] Chamando IA para:", message.slice(0, 80));
 
+    const preferProvider = body.preferProvider || "emergent";
+    const useJsonFormat = body.useJsonFormat === true; // default false - Emergent não suporta bem response_format json_object
     const aiResult = await chatCompletion({
       messages,
       temperature: 0.3,
       maxTokens: 8000,
-      response_format: { type: "json_object" },
+      timeoutMs: 120000, // 2 minutos para geração de documentos complexos
+      ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
+      preferProvider,
+      // Emergent agora funciona com a nova chave (tem $5+ lifetime purchases)
+      // Fallback automático: Emergent → FCC → Ollama → Lovable → Gemini
     });
 
     if (!aiResult.ok) {

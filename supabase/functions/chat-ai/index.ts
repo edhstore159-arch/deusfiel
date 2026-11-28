@@ -764,6 +764,8 @@ async function callAssistantLLM(messages: Array<{ role: string; content: string 
         messages,
         temperature: 0.3,
         maxTokens: 2000,
+        // Emergent não funciona externamente sem $5+ lifetime purchases
+        // Usa cadeia automática: FCC → OpenRouter → Ollama → Lovable → Gemini
       });
       const reply = String(response.ok ? response.data?.choices?.[0]?.message?.content || "" : "")
         .replace(/<think>[\s\S]*?<\/think>/giu, "")
@@ -788,6 +790,7 @@ async function callAssistantLLM(messages: Array<{ role: string; content: string 
       model: "anthropic/claude-haiku-4-5",
       messages,
       temperature: 0.3,
+      // Emergent não funciona externamente sem $5+ lifetime purchases
     });
     const reply = String(response.ok ? response.data?.choices?.[0]?.message?.content || "" : "")
       .replace(/<think>[\s\S]*?<\/think>/giu, "")
@@ -803,6 +806,7 @@ async function callAssistantLLM(messages: Array<{ role: string; content: string 
       model: "google/gemini-3-flash-preview",
       messages,
       temperature: 0.3,
+      // Emergent não funciona externamente sem $5+ lifetime purchases
     });
     const reply = String(response.ok ? response.data?.choices?.[0]?.message?.content || "" : "")
       .replace(/<think>[\s\S]*?<\/think>/giu, "")

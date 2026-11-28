@@ -10,6 +10,47 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ZEN_BASE = "https://opencode.ai/zen/v1/chat/completions";
 const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "";
 
+// FCC config (mesmo do chat-ai)
+const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || "";
+const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
+const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
+
+// Tenta FCC diretamente (como chat-ai)
+async function tryClaudeFCC(systemMsg: string, userMsg: string): Promise<string> {
+  if (!FCC_BASE_URL) throw new Error("FCC_BASE_URL não configurada");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
+  try {
+    const resp = await fetch(`${FCC_BASE_URL}/v1/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": FCC_AUTH_TOKEN,
+        "Authorization": `Bearer ${FCC_AUTH_TOKEN}`,
+        "anthropic-version": "2023-06-01",
+        "ngrok-skip-browser-warning": "true",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: FCC_MODEL,
+        max_tokens: 2000,
+        stream: false,
+        system: systemMsg,
+        messages: [{ role: "user", content: userMsg }],
+      }),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`FCC ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw || "{}");
+    const textBlock = (data?.content || []).find((b: any) => b.type === "text");
+    const reply = String(textBlock?.text || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
+    if (!reply) throw new Error("FCC retornou resposta vazia");
+    return reply;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Tenta Emergent como provedor PRIMÁRIO
 async function tryEmergentFirst(systemMsg: string, userMsg: string, model: string) {
   const emergentKey = Deno.env.get("EMERGENT_API_KEY");
@@ -259,8 +300,8 @@ async function tryStreamFCC(
   const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
   const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-3-freecc-no-thinking/opencode/nemotron-3-ultra-free";
   if (!FCC_BASE_URL) return "fallback";
-  const FIRST_CHUNK_MS = opts.firstChunkMs ?? 45000;
-  const MAX_TOKENS = opts.maxTokens ?? 500;
+  const FIRST_CHUNK_MS = opts.firstChunkMs ?? 60000;
+  const MAX_TOKENS = opts.maxTokens ?? 8000;
   for (let attempt = 0; attempt < 3; attempt++) {
     const ac = new AbortController();
     const firstChunkTimer = setTimeout(() => ac.abort(), FIRST_CHUNK_MS);
@@ -414,21 +455,45 @@ Deno.serve(async (req) => {
           const isCasePath = !!(body.case && !messages.length);
           let streamed = false;
 
+          // Verificar se FCC está configurado
+          const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL") || "";
+          const hasFCC = !!FCC_BASE_URL;
+          const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "";
+          const hasZen = !!ZEN_KEY;
+
           if (isCasePath) {
-            // Sentença completa: Zen streaming primeiro (rápido + completo), FCC depois.
+            // Sentença completa: Zen streaming primeiro (rápido + completo), depois fallback não-streaming
             console.log("[judge-ai] Caso completo: Zen streaming primário");
-            streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
-            if (!streamed) {
+            if (hasZen) {
+              streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
+            } else {
+              console.warn("[judge-ai] ZEN_API_KEY não configurada, pulando Zen streaming");
+            }
+            if (!streamed && hasFCC) {
               console.warn("[judge-ai] Zen streaming falhou, tentando FCC...");
               streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 20000, maxTokens: 500 })) === "ok";
+            } else if (!streamed && !hasFCC) {
+              console.warn("[judge-ai] FCC_BASE_URL não configurada, pulando FCC streaming");
             }
           } else {
-            // Chat: FCC streaming primeiro (rápido em prompts curtos), Zen depois.
-            console.log("[judge-ai] Chat: FCC streaming primário");
-            streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 30000, maxTokens: 500 })) === "ok";
-            if (!streamed) {
-              console.warn("[judge-ai] FCC streaming falhou, tentando Zen streaming...");
+            // Chat: Tentar Zen streaming primeiro (se disponível), depois FCC streaming
+            // O fallback não-streaming via chatCompletion já inclui Emergent, Ollama, Lovable, Gemini
+            console.log("[judge-ai] Chat: tentando streaming (Zen/FCC) depois fallback chain");
+
+            // 1. Tentar Zen streaming se disponível
+            if (hasZen) {
+              console.log("[judge-ai] Tentando Zen streaming...");
               streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
+            } else {
+              console.warn("[judge-ai] ZEN_API_KEY não configurada, pulando Zen streaming");
+            }
+
+            // 2. Tentar FCC streaming se disponível
+            if (!streamed && hasFCC) {
+              console.warn("[judge-ai] Zen streaming falhou/indisponível, tentando FCC...");
+              streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 30000, maxTokens: 500 })) === "ok";
+            } else if (!streamed && !hasFCC) {
+              console.warn("[judge-ai] FCC_BASE_URL não configurada, pulando FCC streaming");
             }
           }
 
@@ -438,51 +503,43 @@ Deno.serve(async (req) => {
             return;
           }
 
-          console.warn("[judge-ai] Streaming indisponível, usando fallback não-streaming...");
+          console.warn("[judge-ai] Streaming indisponível, usando fallback chain completo (chatCompletion)...");
 
-          // Cadeia fallback não-streaming: Emergent → Zen → Gemini
+          // Fallback chain completo via chatCompletion (FCC → Emergent → Ollama → Lovable → Gemini)
+          // O chatCompletion já tem a lógica de fallback correta
           let cloudReply = "";
           let usedProvider = "";
+          let lastError = "desconhecido";
 
-          const emergentResult = await tryEmergentFirst(systemMsg, userMsg, isZen ? "big-pickle" : model);
-          if (emergentResult.ok) {
-            cloudReply = emergentResult.text;
-            usedProvider = `emergent/${emergentResult.model}`;
-            console.log("[judge-ai] Emergent fallback OK");
+          const minimalSystemPrompt = `Você é o Juiz Virtual, especialista em Direito Brasileiro. Responda em português brasileiro de forma clara e jurídica.`;
+          let cc: any = null;
+          try {
+            cc = await chatCompletion({
+              messages: [
+                { role: "system", content: minimalSystemPrompt },
+                { role: "user", content: userMsg },
+              ],
+              model: "anthropic/claude-haiku-4-5",
+              temperature: 0.3,
+              maxTokens: 8192,
+              timeoutMs: 60000,
+            });
+          } catch (chatErr) {
+            console.error("[judge-ai] chatCompletion threw:", chatErr);
+            cc = { ok: false, error: String(chatErr) };
+          }
+          if (cc.ok) {
+            cloudReply = cc.data?.choices?.[0]?.message?.content || "";
+            usedProvider = `cloud/${cc.provider}`;
+            console.log("[judge-ai] Fallback chain OK:", usedProvider);
           } else {
-            console.warn("[judge-ai] Emergent falhou, tentando Zen...");
-
-            const zenResult = await zenChat(systemMsg, userMsg);
-            if (zenResult.ok) {
-              cloudReply = zenResult.text;
-              usedProvider = `zen/${zenResult.model}`;
-              console.log("[judge-ai] Zen fallback OK");
-            } else {
-              console.warn("[judge-ai] Zen indisponível, tentando Gemini...");
-
-              const cc = await chatCompletion({
-                messages: [
-                  { role: "system", content: systemMsg },
-                  { role: "user", content: userMsg },
-                ],
-                model: agentConfig?.model || model,
-                temperature: 0.3,
-                maxTokens: 8192,
-                preferFastProvider: true,
-              });
-              if (cc.ok) {
-                cloudReply = cc.data?.choices?.[0]?.message?.content || "";
-                usedProvider = `cloud/${cc.provider}`;
-                console.log("[judge-ai] Gemini fallback OK");
-              } else {
-                console.warn("[judge-ai] Gemini falhou:", cc.error);
-              }
-            }
+            lastError = cc.error || "Fallback chain falhou";
+            console.warn("[judge-ai] Fallback chain falhou:", lastError);
           }
 
           const reply = cloudReply.trim()
             ? cloudReply
-            : "Erro: todos os provedores falharam (FCC, Emergent, Zen, Gemini).";
+            : `Erro: todos provedores falharam. Último erro: ${lastError}`;
 
           console.log("[judge-ai] Provider fallback:", usedProvider, "model:", model);
 

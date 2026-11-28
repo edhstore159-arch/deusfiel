@@ -561,8 +561,11 @@ async function callEmergent(opts: NanoBananaOptions): Promise<{ url: string | nu
   ];
   let lastError = "";
   const isQuotaError = (value: string) => /budget|exceed|quota|daily[_\s-]?(limit|spend)|daily_limit_reached|limit[_\s-]?reached/i.test(value);
+  const isExternalAccessDenied = (value: string) => /UK_EXTERNAL_ACCESS_NOT_ELIGIBLE|external.*access.*denied|Universal Key.*outside.*Emergent/i.test(value);
   const quotaMessage = (detail: string) =>
     `Emergent: chave válida, mas bloqueada por limite/cota diária no provedor. Detalhe: ${detail}`;
+  const externalAccessMessage = (detail: string) =>
+    `Emergent: chave Universal Key sem acesso externo (precisa $5+ lifetime purchases em apps Emergent). Detalhe: ${detail}`;
 
   for (const model of models) {
     try {
@@ -580,6 +583,10 @@ async function callEmergent(opts: NanoBananaOptions): Promise<{ url: string | nu
         lastError = `Emergent[${model}] ${resp.status}: ${txt}`;
         if (isQuotaError(txt)) {
           return { url: null, error: quotaMessage(txt) };
+        }
+        if (isExternalAccessDenied(txt)) {
+          console.warn("⚠️ Emergent: chave Universal Key sem acesso externo para imagens");
+          return { url: null, error: externalAccessMessage(txt) };
         }
         continue;
       }

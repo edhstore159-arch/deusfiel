@@ -88,7 +88,8 @@ Deno.serve(async (req) => {
         prompt: fullPrompt,
         size: "1024x1024",
         quality: "high",
-        preferProvider: provider === "emergent" ? "emergent" : undefined,
+        // Emergent não funciona externamente sem $5+ lifetime purchases
+        // Usa cadeia automática: Pollinations (grátis) → Lovable → Gemini → OpenAI
       });
     }
     if (!img.ok) {

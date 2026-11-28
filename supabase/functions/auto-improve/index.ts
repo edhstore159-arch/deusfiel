@@ -97,14 +97,37 @@ async function zenComplete(
 // Claude FCC não é utilizável neste caso (nem Nemotron/NIM). Cadeia 100% nuvem:
 // OpenCode Zen → Gemini/Emergent.
 
-// Gera sentença: Zen (nuvem) → Gemini/Emergent (nuvem).
+// Gera sentença: Emergent (primário, agora funciona com $5+ lifetime) → Zen (fallback) → chatCompletion (fallback final).
 async function generateSentence(system: string, user: string): Promise<string> {
   const t0 = Date.now();
+
+  // 1) Emergent PRIMEIRO - agora funciona com a nova chave
+  console.log("[auto-improve] Tentando Emergent para sentença...");
+  const cc = await chatCompletion({
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    model: "gpt-4o-mini",
+    temperature: 0.3,
+    maxTokens: 16000,
+    preferProvider: "emergent",
+    allowEmergent: true,
+  });
+  if (cc.ok && cc.data?.choices?.[0]?.message?.content) {
+    console.log("[auto-improve] Emergent OK para sentença, provider:", cc.provider);
+    return cc.data.choices[0].message.content;
+  }
+  console.warn("[auto-improve] Emergent falhou:", cc.error, "- tentando Zen...");
+
+  // 2) Zen como fallback
   const zen = await zenComplete(system, user, 16000, ["mimo-v2.5-free"], 135000);
   if (zen) return zen;
+
+  // 3) chatCompletion genérico como último recurso
   if (Date.now() - t0 > 40000) return "";
-  console.warn("[auto-improve] Zen sentença vazio, tentando Gemini/Emergent...");
-  const cc = await chatCompletion({
+  console.warn("[auto-improve] Zen sentença vazio, tentando chatCompletion fallback...");
+  const cc2 = await chatCompletion({
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
@@ -114,7 +137,7 @@ async function generateSentence(system: string, user: string): Promise<string> {
     maxTokens: 8000,
     preferFastProvider: true,
   });
-  return cc.ok ? (cc.data?.choices?.[0]?.message?.content || "") : "";
+  return cc2.ok ? (cc2.data?.choices?.[0]?.message?.content || "") : "";
 }
 
 // Groq JSON mode (rápido e estrito): ideal para as etapas que exigem JSON válido.
@@ -165,7 +188,7 @@ async function groqJsonComplete(
   }
 }
 
-// LLM genérico: Zen (nuvem) → chatCompletion (Gemini/Emergent, nuvem). Funciona com o PC desligado.
+// LLM genérico: Emergent (primário) → Zen (fallback) → chatCompletion (fallback final). Funciona com o PC desligado.
 async function llmComplete(system: string, user: string, maxTokens = 4000): Promise<string> {
   const r = await llmCompleteDetailed(system, user, maxTokens);
   return r.text;
@@ -179,13 +202,45 @@ async function llmCompleteDetailed(
   timeoutMs = 115000,
 ): Promise<{ text: string; attempts: Array<Record<string, unknown>> }> {
   const attempts: Array<Record<string, unknown>> = [];
+
+  // 1) Emergent PRIMEIRO - agora funciona com a nova chave ($5+ lifetime)
   const t0 = Date.now();
+  console.log("[auto-improve] Tentando Emergent para llmComplete...");
+  const cc = await chatCompletion({
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    model: "gpt-4o-mini",
+    temperature: 0.3,
+    maxTokens,
+    preferProvider: "emergent",
+    allowEmergent: true,
+  });
+  const ccText = cc.ok ? cc.data?.choices?.[0]?.message?.content || "" : "";
+  attempts.push({
+    provider: "emergent",
+    ms: Date.now() - t0,
+    len: ccText.length,
+    status: cc.ok ? cc.status : cc.status,
+    error: cc.ok ? undefined : String(cc.error || "").slice(0, 200),
+    providerName: cc.provider,
+  });
+  if (cc.ok && ccText) {
+    console.log("[auto-improve] Emergent OK para llmComplete");
+    return { text: ccText, attempts };
+  }
+  console.warn("[auto-improve] Emergent falhou:", cc.error, "- tentando Zen...");
+
+  // 2) Zen como fallback
   const zen = await zenComplete(system, user, Math.max(maxTokens, 16000), ["mimo-v2.5-free"], timeoutMs);
   attempts.push({ provider: "zen", ms: Date.now() - t0, len: zen.length, model: "mimo-v2.5-free" });
   if (zen) return { text: zen, attempts };
-  console.warn("[auto-improve] Zen vazio, tentando chatCompletion...");
+  console.warn("[auto-improve] Zen vazio, tentando chatCompletion fallback...");
+
+  // 3) chatCompletion genérico como último recurso
   const t2 = Date.now();
-  const cc = await chatCompletion({
+  const cc2 = await chatCompletion({
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
@@ -195,17 +250,17 @@ async function llmCompleteDetailed(
     maxTokens,
     preferFastProvider: true,
   });
-  const ccText = cc.ok ? cc.data?.choices?.[0]?.message?.content || "" : "";
+  const cc2Text = cc2.ok ? cc2.data?.choices?.[0]?.message?.content || "" : "";
   attempts.push({
     provider: "chatCompletion",
     ms: Date.now() - t2,
-    len: ccText.length,
-    status: cc.ok ? cc.status : cc.status,
-    error: cc.ok ? undefined : String(cc.error || "").slice(0, 200),
-    providerName: (cc as any).provider,
+    len: cc2Text.length,
+    status: cc2.ok ? cc2.status : cc2.status,
+    error: cc2.ok ? undefined : String(cc2.error || "").slice(0, 200),
+    providerName: (cc2 as any).provider,
   });
-  if (cc.ok && ccText) return { text: ccText, attempts };
-  console.warn("[auto-improve] fallback chatCompletion falhou:", cc.error);
+  if (cc2.ok && cc2Text) return { text: cc2Text, attempts };
+  console.warn("[auto-improve] fallback chatCompletion falhou:", cc2.error);
   return { text: "", attempts };
 }
 
