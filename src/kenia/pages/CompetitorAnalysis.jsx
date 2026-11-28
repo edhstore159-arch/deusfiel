@@ -644,8 +644,10 @@ function PostsRanking({ posts, type }) {
       });
 
       const data = await resp.json();
-      if (data.image_base64) {
-        setGeneratedImages(prev => ({ ...prev, [imageId]: `data:image/png;base64,${data.image_base64}` }));
+      // generate-cover-image returns image_data_url or b64_json
+      const b64 = data.b64_json || (data.image_data_url ? data.image_data_url.split(',')[1] : null);
+      if (b64) {
+        setGeneratedImages(prev => ({ ...prev, [imageId]: `data:image/png;base64,${b64}` }));
         toast.success('Imagem gerada com sucesso!');
       } else {
         throw new Error(data.error || 'Falha ao gerar imagem');
