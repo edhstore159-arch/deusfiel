@@ -1279,9 +1279,9 @@ Responda APENAS com o prompt melhorado, sem explicações extras.` },
       const isSecretary = mode === "secretary";
       const improveSystemPrompt = isSecretary ? SECRETARY_IMPROVE_PROMPT_PROMPT : `Você é um consultor de prompts jurídicos especialista em otimização de prompts para profissionais de ${mode === "lawyer" ? "advocacia" : "magistratura"}. Sua tarefa é MELHORAR o prompt do profissional com base nos feedbacks de treinamento.
 
-FORMATO — SEMPRE retorne JSON válido:
+FORMATO — SEMPRE retorne APENAS JSON válido, sem markdown, sem texto antes ou depois:
 {
-  "improved_prompt": "O prompt completo melhorado (mínimo 300 palavras). Deve ser uma instrução completa e acionável.",
+  "improved_prompt": "O prompt completo melhorado (mínimo 500 palavras). Deve ser uma instrução completa e acionável.",
   "changes": [
     {
       "area": "Área alterada",
@@ -1298,7 +1298,9 @@ REGRAS OBRIGATÓRIAS:
 - Mantenha a identidade profissional e tom adequado ao modo
 - ADICIONE instruções específicas para os pontos fracos identificados
 - MANTENHA o que já funcionava bem
-- Inclua exemplos práticos de como responder`;
+- Inclua exemplos práticos de como responder
+- NÃO inclua comentários, explicações ou texto fora do JSON
+- Retorne SOMENTE o objeto JSON`;
 
       const userMessage = isSecretary
         ? `PROMPT ATUAL DA SECRETÁRIA:\n${currentPrompt.slice(0, 3000)}\n\nRESUMO DA AVALIAÇÃO:\n${evaluationSummary.slice(0, 1500)}\n\nPONTOS FRACOS:\n${weaknesses.map((w, i) => `${i + 1}. ${w}`).join("\n") || "Nenhum identificado"}\n\nDICAS:\n${tips.map((t, i) => `${i + 1}. ${t}`).join("\n") || "Nenhuma identificada"}\n\nMELHORE o prompt da secretária para que ela responda melhor nos próximos treinos. O prompt deve ser completo e autocontido.`
@@ -1310,7 +1312,7 @@ REGRAS OBRIGATÓRIAS:
           { role: "system", content: improveSystemPrompt },
           { role: "user", content: userMessage },
         ],
-        temperature: 0.7, maxTokens: 1200,
+        temperature: 0.7, maxTokens: 4000,
       });
 
       if (!improveResult.ok) {
@@ -1320,7 +1322,7 @@ REGRAS OBRIGATÓRIAS:
             { role: "system", content: improveSystemPrompt },
             { role: "user", content: userMessage },
           ],
-          temperature: 0.7, maxTokens: 1200,
+          temperature: 0.7, maxTokens: 4000,
         });
       }
 
