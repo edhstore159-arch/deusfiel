@@ -6,14 +6,20 @@ const corsHeaders = {
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
-const imgMap = new Map();
+// Configurações aumentadas para sites maiores
+const MAX_IMAGES = 120;
+const MAX_TOTAL_BYTES = 8000000; // 8MB
+const MAX_PER_IMAGE = 800000; // 800KB
+const MAX_CSS_SIZE = 500000; // 500KB
+const MAX_JS_SIZE = 1000000; // 1MB
+const PAGE_TIMEOUT = 15000; // 15s per page
+const TOTAL_TIMEOUT = 60000; // 60s total
 
-const MAX_IMAGES = 60;
-const MAX_TOTAL_BYTES = 4000000;
-const MAX_PER_IMAGE = 500000;
+const imgMap = new Map();
+const collectedUrls = new Set();
 
 function rewriteRelative(html, base) {
-  const attrs = ["src", "href", "srcset", "poster", "data-src", "data-bg", "action", "data-original"];
+  const attrs = ["src", "href", "srcset", "poster", "data-src", "data-bg", "action", "data-original", "data-lazy-src", "data-srcset", "data-image", "data-img"];
   let out = html;
   for (const attr of attrs) {
     const re = new RegExp(`(${attr}=["'])([^"']+)(["'])`, "gi");
@@ -22,21 +28,31 @@ function rewriteRelative(html, base) {
       try { return pre + new URL(val, base).href + post; } catch { return m; }
     });
   }
+  // Handle srcset separately (comma-separated)
+  out = out.replace(/srcset=["']([^"']+)["']/gi, (m, val) => {
+    const parts = val.split(",").map(p => {
+      const [url, ...rest] = p.trim().split(/\s+/);
+      if (/^(https?:|data:)/i.test(url)) return p.trim();
+      try { return new URL(url, base).href + (rest.length ? " " + rest.join(" ") : ""); } catch { return p.trim(); }
+    });
+    return `srcset="${parts.join(", ")}"`;
+  });
   return out;
 }
-
-const collectedUrls = new Set();
 
 function collectImageUrls(html, css) {
   const urls = [];
   const add = (u) => {
     if (!/^https?:/i.test(u)) return;
-    if (/\.(svg)/i.test(u)) return;
+    // Skip tiny images (tracking pixels, icons)
+    if (/\.(svg|gif)(?:\?|$)/i.test(u)) return;
     if (!collectedUrls.has(u) && !imgMap.has(u)) { collectedUrls.add(u); urls.push(u); }
   };
-  const attrRe = /(src|poster|data-src|data-bg|data-original|data-lazy)=["']([^"']+)["']/gi;
+  // Image attributes
+  const attrRe = /(src|poster|data-src|data-bg|data-original|data-lazy|data-lazy-src|data-srcset|data-image|data-img|data-background)=["']([^"']+)["']/gi;
   let m;
   while ((m = attrRe.exec(html)) !== null) add(m[2]);
+  // srcset
   const srcsetRe = /srcset=["']([^"']+)["']/gi;
   while ((m = srcsetRe.exec(html)) !== null) {
     const parts = m[1].split(",");
@@ -45,14 +61,15 @@ function collectImageUrls(html, css) {
       if (url) add(url);
     }
   }
+  // Inline styles
   const styleRe = /style=["'][^"']*url\((["']?)([^)"']+)\1\)/gi;
   while ((m = styleRe.exec(html)) !== null) add(m[2].trim());
+  // CSS background-image
   const bgImageRe = /background(?:-image)?\s*:\s*url\((["']?)([^)"']+)\1\)/gi;
   while ((m = bgImageRe.exec(html)) !== null) add(m[2].trim());
+  // CSS urls
   const cssRe = /url\((["']?)([^)"']+)\1\)/gi;
   while ((m = cssRe.exec(css)) !== null) add(m[2].trim());
-  const cssBgRe = /background(?:-image)?\s*:\s*url\((["']?)([^)"']+)\1\)/gi;
-  while ((m = cssBgRe.exec(css)) !== null) add(m[2].trim());
   return urls;
 }
 
@@ -60,15 +77,15 @@ async function downloadImages(urls) {
   const results = [];
   let downloaded = 0;
   let totalBytes = 0;
-  const batch = 8;
+  const batch = 12; // More parallel downloads
   for (let i = 0; i < urls.length && downloaded < MAX_IMAGES; i += batch) {
     const chunk = urls.slice(i, i + batch);
     const done = await Promise.all(chunk.map(async (u) => {
       if (downloaded >= MAX_IMAGES) return null;
       try {
         const r = await fetch(u, {
-          headers: { "User-Agent": UA, "Referer": "https://www.google.com/", "Accept": "image/*,*/*;q=0.8" },
-          signal: AbortSignal.timeout(5000),
+          headers: { "User-Agent": UA, "Referer": "https://www.google.com/", "Accept": "image/avif,image/webp,image/*,*/*;q=0.8" },
+          signal: AbortSignal.timeout(8000),
         });
         if (!r.ok) return null;
         const buf = await r.arrayBuffer();
@@ -94,7 +111,7 @@ async function downloadImages(urls) {
 
 function inlineImages(html, css) {
   let out = html;
-  out = out.replace(/(src|poster|data-src|data-bg|data-original|data-lazy)=["']([^"']+)["']/gi, (m, attr, val) =>
+  out = out.replace(/(src|poster|data-src|data-bg|data-original|data-lazy|data-lazy-src|data-srcset|data-image|data-img|data-background)=["']([^"']+)["']/gi, (m, attr, val) =>
     imgMap.has(val) ? `${attr}="${imgMap.get(val)}"` : m);
   out = out.replace(/srcset=["'][^"']*["']/gi, (m) => {
     const val = m.slice(8, -1);
@@ -127,6 +144,16 @@ function inlineImages(html, css) {
   return { html: out, css: ncss };
 }
 
+// Clean up hashed/obfuscated class names that break when CSS is inlined
+function normalizeClasses(html) {
+  // Remove webpack-style hashed classes from HTML (keep semantic ones)
+  // This is a light normalization - just removes data-attributes that cause issues
+  return html
+    .replace(/data-(react-|vue-|next-|astro-|svelte-)[^="']*(=["'][^"']*["'])?/gi, "")
+    .replace(/\s+/g, " ")
+    .replace(/>\s+</g, "><");
+}
+
 async function fetchPage(url) {
   const res = await fetch(url, {
     redirect: "follow",
@@ -134,8 +161,9 @@ async function fetchPage(url) {
       "User-Agent": UA,
       "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
       "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+      "Accept-Encoding": "gzip, deflate, br",
     },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(PAGE_TIMEOUT),
   });
   if (!res.ok) return null;
   const finalUrl = res.url || url;
@@ -149,17 +177,23 @@ async function fetchPage(url) {
   const base = baseUrl.origin + (baseUrl.pathname.replace(/[^/]*$/, "") || "/");
   html = rewriteRelative(html, base);
 
+  // Normalize framework-specific attributes
+  html = normalizeClasses(html);
+
   let css = "";
   const linkRe = /<link[^>]*rel=["']?stylesheet["']?[^>]*href=["']([^"']+)["'][^>]*>/gi;
   let lm;
-  while ((lm = linkRe.exec(html)) !== null && css.length < 250000) {
+  while ((lm = linkRe.exec(html)) !== null && css.length < MAX_CSS_SIZE) {
     const href = lm[1];
     if (!/^https?:/i.test(href)) continue;
     try {
-      const cr = await fetch(href, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+      const cr = await fetch(href, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(PAGE_TIMEOUT) });
       const ct = cr.headers.get("content-type") || "";
       if (cr.ok && (ct.includes("text/css") || cr.url.endsWith(".css"))) {
-        css += "\n/* fonte: " + href + " */\n" + (await cr.text());
+        const cssText = await cr.text();
+        // Remove sourceMappingURL comments that break inlining
+        const cleanCss = cssText.replace(/\/\*# sourceMappingURL=[^*]*\*\//g, "");
+        css += "\n/* fonte: " + href + " */\n" + cleanCss;
       }
       html = html.replace(lm[0], "");
     } catch {
@@ -172,20 +206,25 @@ async function fetchPage(url) {
   const scriptRe = /<script[^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi;
   let sm;
   let inlinedCount = 0;
-  while ((sm = scriptRe.exec(html)) !== null && inlinedCount < 10) {
+  while ((sm = scriptRe.exec(html)) !== null && inlinedCount < 15) {
     const src = sm[1];
     if (!/^https?:/i.test(src)) { scriptRe.lastIndex = sm.index + sm[0].length; continue; }
     try {
-      const sr = await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
+      const sr = await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(PAGE_TIMEOUT) });
       if (sr.ok) {
         const text = await sr.text();
-        if (text.length < 800000) {
+        if (text.length < 1000000) {
+          // Skip module scripts, analytics, webpack runtime
+          if (/^\s*(import|export)\s/.test(text.trim()) || /webpackChunk|__webpack_require__|gtag|analytics|dataLayer|clarity|hotjar/i.test(text)) {
+            scriptRe.lastIndex = sm.index + sm[0].length;
+            continue;
+          }
           const safe = text.replace(/<\/script/gi, "<\\x3C/script");
           const inline = "<script>\n/* fonte: " + src + " */\n" + safe + "\n</script>";
           html = html.slice(0, sm.index) + inline + html.slice(sm.index + sm[0].length);
           scriptRe.lastIndex = sm.index + inline.length;
-          if (jsBytes < 300000) {
-            const take = Math.min(safe.length, 300000 - jsBytes);
+          if (jsBytes < MAX_JS_SIZE) {
+            const take = Math.min(safe.length, MAX_JS_SIZE - jsBytes);
             js += "\n/* fonte: " + src + " */\n" + safe.slice(0, take);
             jsBytes += take;
           }
@@ -205,6 +244,7 @@ async function fetchPage(url) {
   html = inlined.html;
   css = inlined.css;
 
+  // Ensure base href for relative assets we couldn't inline
   if (!/<base[^>]*>/i.test(html)) {
     html = html.replace(/<head([^>]*)>/i, `<head$1>\n<base href="${base}">`);
   }
@@ -234,7 +274,7 @@ Deno.serve(async (req) => {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
+    const timer = setTimeout(() => controller.abort(), TOTAL_TIMEOUT);
     const res = await fetch(url, {
       signal: controller.signal,
       redirect: "follow",
@@ -242,6 +282,7 @@ Deno.serve(async (req) => {
         "User-Agent": UA,
         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
         "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Accept-Encoding": "gzip, deflate, br",
       },
     });
     clearTimeout(timer);
@@ -286,7 +327,7 @@ Deno.serve(async (req) => {
           seen.add(norm);
           paths.push(norm);
         }
-        if (seen.size >= 25) break;
+        if (seen.size >= 40) break;
       }
       // Also discover pages from nav/menu structures
       const navPatterns = [
@@ -294,6 +335,8 @@ Deno.serve(async (req) => {
         /<header[\s\S]*?<\/header>/gi,
         /<ul\s+class="[^"]*menu[^"]*"[\s\S]*?<\/ul>/gi,
         /<ul\s+class="[^"]*nav[^"]*"[\s\S]*?<\/ul>/gi,
+        /<aside[\s\S]*?<\/aside>/gi,
+        /<footer[\s\S]*?<\/footer>/gi,
       ];
       for (const pat of navPatterns) {
         let nm;
@@ -342,7 +385,7 @@ Deno.serve(async (req) => {
       } catch {
         // página inacessível — ignora
       }
-      if (pages.length >= 20) break;
+      if (pages.length >= 30) break;
     }
 
     // Extract site map with topics for each page
@@ -351,12 +394,12 @@ Deno.serve(async (req) => {
       const headings = [...body.matchAll(/<(h[1-6])[^>]*>([\s\S]{0,120}?)<\/\1>/gi)]
         .map((m) => ({ tag: m[1], text: m[2].replace(/<[^>]+>/g, "").trim().slice(0, 100) }))
         .filter((h) => h.text.length > 2)
-        .slice(0, 15);
+        .slice(0, 20);
       const title = (p.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]?.replace(/<[^>]+>/g, "").trim().slice(0, 120) || "";
       const sections = [...body.matchAll(/<section[^>]*class=["']([^"']+)["'][^>]*>/gi)]
         .map((m) => m[1].replace(/[^a-z0-9\s-]/gi, "").trim().slice(0, 60))
         .filter(Boolean)
-        .slice(0, 10);
+        .slice(0, 15);
       return { path: p.path, title, headings, sections };
     });
 

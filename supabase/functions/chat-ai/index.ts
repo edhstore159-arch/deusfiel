@@ -1610,11 +1610,11 @@ NUNCA responda com informações genéricas ou de outros países. Sempre use a l
           {
             role: "system",
             content:
-              "Você analisa conversas jurídicas e responde APENAS um JSON válido (sem markdown) com os campos: area (string), resumo (string curta), motivo (string), acertividade (0-100), chance_exito (0-100), qualificacao (\"qualificado\"|\"necessita_mais_info\"|\"desqualificado\"), proxima_pergunta (string), fundamentos (array de strings com base legal).",
+              "Você analisa conversas jurídicas e responde APENAS um JSON válido (sem markdown) com os campos: area (string), resumo (string curta), motivo (string), acertividade (0-100), chance_exito (0-100), qualificacao (\"qualificado\"|\"necessita_mais_info\"|\"desqualificado\"), proxima_pergunta (string), fundamentos (array de strings com base legal). NÃO use markdown, NÃO adicione texto extra.",
           },
           { role: "user", content: `Conversa:\n${convoText}\n\nGere o JSON de análise.` },
         ],
-        response_format: { type: "json_object" },
+        // Emergent não suporta response_format json_object - removido para evitar erro
       });
       if (aResp.ok) {
         const parsed = JSON.parse(aResp.data?.choices?.[0]?.message?.content || "{}");

@@ -1491,6 +1491,7 @@ function PipelineView({ processes, moveStage, setActiveProcess, setView }) {
 /* ──────────────────────────────────────────── */
 /* CRIATIVOS VIEW — Imagens Geradas            */
 /* ──────────────────────────────────────────── */
+
 function CriativosView() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1603,7 +1604,9 @@ function CriativosView() {
     ? items
     : activeTab === "creatives"
       ? items.filter((it) => it.kind !== "fusion")
-      : items.filter((it) => it.kind === "fusion");
+      : activeTab === "fusion"
+        ? items.filter((it) => it.kind === "fusion")
+        : items;
 
   if (loading) {
     return (
@@ -1645,9 +1648,9 @@ function CriativosView() {
             Criativos ({items.filter(i => i.kind !== "fusion").length})
           </button>
           <button
-            onClick={() => setActiveTab("fusions")}
+            onClick={() => setActiveTab("fusion")}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === "fusions" ? "bg-gold-600 text-white shadow-sm" : "bg-nude-100 text-nude-600 hover:bg-nude-200"
+              activeTab === "fusion" ? "bg-gold-600 text-white shadow-sm" : "bg-nude-100 text-nude-600 hover:bg-nude-200"
             }`}
           >
             Fusões ({items.filter(i => i.kind === "fusion").length})
@@ -1682,12 +1685,12 @@ function CriativosView() {
                   className="border-nude-200 overflow-hidden transition-all hover:shadow-md hover:border-gold-300 cursor-pointer group"
                   onClick={() => setSelectedImage({ ...item, _src: src })}
                 >
-                  <div className="aspect-square bg-nude-100 relative overflow-hidden">
+                  <div className="aspect-[4/5] bg-nude-100 relative overflow-hidden">
                     {src ? (
                       <img
                         src={src}
                         alt={item.title || "Criativo"}
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        className="w-full h-full object-contain transition-transform group-hover:scale-105"
                         loading="lazy"
                       />
                     ) : (

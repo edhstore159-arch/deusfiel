@@ -151,7 +151,20 @@ Gere uma analise completa e detalhada em JSON com a seguinte estrutura EXATA (se
   "verdict": "veredicto curto sobre o perfil"
 }
 
-IMPORTANTE: Retorne APENAS o JSON, sem nenhum texto antes ou depois. Todos os números devem ser realistas para um escritório de advocacia no Instagram brasileiro.`;
+IMPORTANTE: Retorne APENAS o JSON válido, sem markdown, sem texto antes ou depois, sem explicações. Formato exato:
+{
+  "username": "string",
+  "followers": number,
+  "engagement_rate": number,
+  "post_frequency": "string",
+  "content_themes": ["string"],
+  "strengths": ["string"],
+  "weaknesses": ["string"],
+  "opportunities": ["string"],
+  "overall_score": number,
+  "verdict": "string"
+}
+Todos os números devem ser realistas para um escritório de advocacia no Instagram brasileiro.`;
 
       const resp = await fetch(`${supaUrl}/functions/v1/judge-ai`, {
         method: "POST",

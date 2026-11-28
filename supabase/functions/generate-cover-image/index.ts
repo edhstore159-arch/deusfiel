@@ -1,5 +1,4 @@
 import { generateWithNanoBanana, stripDataUrl } from '../_shared/nano-banana.ts';
-import { generateImage } from '../_shared/llm.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,7 +10,7 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
-    const { prompt, reference_image_base64, logo_base64, provider } = body || {};
+    const { prompt, reference_image_base64, logo_base64, provider, title, subtitle, network, format, tone, case_type } = body || {};
     if (!prompt || typeof prompt !== "string") {
       return new Response(JSON.stringify({ error: "Prompt obrigatório" }), {
         status: 400,
@@ -19,99 +18,86 @@ Deno.serve(async (req) => {
       });
     }
 
-    const fullPrompt = `Arte quadrada profissional e fotorrealista para redes sociais de um escritório de advocacia brasileiro elegante. Tema: ${prompt}. Estilo: composição cinematográfica com iluminação dramática de rembrandt, profundidade de campo rasa, paleta de cores escura com dourados e azuis profundos, texturas de madeira nobre e couro, elementos jurídicos sutis (balança, livros, coluna clássica), sem texto, sem letras, sem marcas d'água. Qualidade: 8K, hiper-realista.`;
+    // Build context from optional fields
+    const contextParts: string[] = [];
+    if (title) contextParts.push(`Título: ${title}`);
+    if (subtitle) contextParts.push(`Subtítulo: ${subtitle}`);
+    if (network) contextParts.push(`Rede social: ${network}`);
+    if (format) contextParts.push(`Formato: ${format}`);
+    if (tone) contextParts.push(`Tom: ${tone}`);
+    if (case_type) contextParts.push(`Área do direito: ${case_type}`);
+    const contextStr = contextParts.length ? `\nContexto adicional:\n${contextParts.join("\n")}` : "";
+
+    // Build ultra-photorealistic prompt that USES the user's actual prompt
+    // The nano-banana pipeline already applies ULTRA_PHOTOREALISTIC_LOCK, HYPERREAL_LOCK, etc.
+    const fullPrompt = `Ultra-photorealistic professional commercial photography, captured with a real high-end full-frame DSLR camera.
+
+${prompt}
+
+CRITICAL CAMERA SETTINGS: 85mm professional lens, f/5.6 aperture, ISO 100, 1/250s shutter speed, precise autofocus, crystal-clear details, professional studio lighting, balanced exposure, high dynamic range.
+
+IMAGE QUALITY: True photographic realism, natural textures, physically accurate lighting, realistic shadows, professional color grading, extremely high detail, crisp edges, lifelike appearance, 8K photographic quality.
+
+COMPOSITION: Professional editorial composition, vertical 4:5 Instagram format, well-balanced framing.
+
+The final image must look like an authentic photograph taken by an award-winning professional photographer, NOT AI-generated art.
+
+MANDATORY GENERATION RULES:
+- Present EXCLUSIVELY people, objects and environments directly related to the requested topic.
+- NO animals mixed with unrelated scenes unless the prompt explicitly requests animals.
+- NO inventing objects, characters or events unrelated to the subject.
+- NO absurd combinations between people, objects, animals and environments.
+- NO people with deformed anatomy, duplicated faces, incorrect hands or extra limbs.
+- NO fantasy, surreal, magical or fictional elements unless explicitly requested.
+- Maintain ABSOLUTE coherence between the requested topic and all visible elements.
+
+PHOTOGRAPHIC STANDARD:
+- Produce a photograph with the appearance of a real capture by a professional photographer, using a high-quality full-frame camera.
+- Extremely sharp details, natural textures, detailed hair/fur/feathers, anatomically correct proportions, natural expressions.
+- Professional balanced lighting, natural shadows, correct perspective, realistic depth of field and natural colors.
+
+SCENARIO:
+- Use authentic environments appropriate to the requested topic.
+- If the topic is legal: modern law offices, meeting rooms, courts, corporate environments.
+- If the topic is nature/animals: natural habitats, outdoor environments.
+- If the topic is commercial: professional settings appropriate to the business.
+
+VISUAL IDENTITY:
+- Sophisticated aesthetic appropriate to the topic. Professional, polished, high-end appearance.
+
+FINAL QUALITY:
+- Hyper-realistic photography, high sharpness.${contextStr}`;
 
     const toDataUrl = (b64: string) =>
       b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}`;
 
-    // With reference image and/or logo: Gemini Nano Banana
-    if (reference_image_base64 || logo_base64) {
-      const imageUrls: string[] = [];
-      const promptParts: string[] = [fullPrompt];
+    const imageUrls: string[] = [];
+    const promptParts: string[] = [fullPrompt];
 
-      if (reference_image_base64) {
-        imageUrls.push(toDataUrl(reference_image_base64));
-        promptParts.push("Use a primeira imagem enviada como referência visual principal. Preserve o rosto e a identidade da pessoa fotografada, recriando-a em um novo cenário profissional de escritório de advocacia (iluminação de estúdio, fundo de escritório elegante).");
-      }
-      if (logo_base64) {
-        imageUrls.push(toDataUrl(logo_base64));
-        promptParts.push("Incorpore o logo enviado (última imagem) de forma discreta e elegante em um dos cantos da arte, preservando suas cores e proporções originais, sem distorcer.");
-      }
-
-      const result = await generateWithNanoBanana({
-        prompt: promptParts.join("\n\n"),
-        imageUrls,
-      });
-
-      if (!result.url) {
-        return new Response(JSON.stringify({ error: result.error || "Sem imagem gerada" }), {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ b64_json: stripDataUrl(result.url), image_data_url: result.url, provider: result.provider }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    if (reference_image_base64) {
+      imageUrls.push(toDataUrl(reference_image_base64));
+      promptParts.push("Use a primeira imagem enviada como referência visual principal. Preserve a identidade visual do sujeito, recriando-o no cenário solicitado.");
+    }
+    if (logo_base64) {
+      imageUrls.push(toDataUrl(logo_base64));
+      promptParts.push("Incorpore o logo enviado (última imagem) de forma discreta e elegante em um dos cantos da arte, preservando suas cores e proporções originais, sem distorcer.");
     }
 
-    async function tryPollinations(p: string) {
-      try {
-        const pollPrompt = encodeURIComponent(p);
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 110000);
-        const pollResp = await fetch(`https://image.pollinations.ai/prompt/${pollPrompt}?width=1024&height=1024&nologo=true&seed=${Math.floor(Math.random() * 2147483647)}`, {
-          signal: controller.signal,
-          redirect: "follow",
-        });
-        clearTimeout(timeout);
-        if (pollResp.ok) {
-          const arrBuf = await pollResp.arrayBuffer();
-          if (arrBuf.byteLength > 5000) {
-            const b64 = btoa(String.fromCharCode(...new Uint8Array(arrBuf)));
-            return b64;
-          }
-        }
-      } catch {}
-      return null;
-    }
+    // ALWAYS use nano-banana pipeline with ultra-photorealistic locks for ALL generations
+    const result = await generateWithNanoBanana({
+      prompt: promptParts.join("\n\n"),
+      imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
+      preferProvider: provider || "auto",
+      outputPreset: { w: 1024, h: 1280 }, // 4:5 vertical for Instagram
+    });
 
-    let img: { ok: boolean; b64?: string; provider?: string; error?: string } = { ok: false };
-    if (provider === "pollinations") {
-      const b64 = await tryPollinations(fullPrompt);
-      if (b64) {
-        return new Response(JSON.stringify({ b64_json: b64, image_data_url: `data:image/png;base64,${b64}`, provider: "pollinations" }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-    } else {
-      img = await generateImage({
-        prompt: fullPrompt,
-        size: "1024x1024",
-        quality: "high",
-        // Emergent não funciona externamente sem $5+ lifetime purchases
-        // Usa cadeia automática: Pollinations (grátis) → Lovable → Gemini → OpenAI
-      });
-    }
-    if (!img.ok) {
-      const b64 = await tryPollinations(fullPrompt);
-      if (b64) {
-        return new Response(JSON.stringify({ b64_json: b64, image_data_url: `data:image/png;base64,${b64}`, provider: "pollinations" }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      // Local SVG fallback so the client never sees a 502 / blank screen.
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><circle cx="512" cy="420" r="160" fill="rgba(255,255,255,0.08)"/><rect x="312" y="640" width="400" height="14" rx="7" fill="rgba(255,255,255,0.35)"/><rect x="372" y="680" width="280" height="10" rx="5" fill="rgba(255,255,255,0.22)"/></svg>`;
-      const svgB64 = btoa(unescape(encodeURIComponent(svg)));
-      return new Response(JSON.stringify({
-        image_data_url: `data:image/svg+xml;base64,${svgB64}`,
-        provider: "local-fallback",
-        warning: img.error,
-      }), {
+    if (!result.url) {
+      return new Response(JSON.stringify({ error: result.error || "Sem imagem gerada" }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    return new Response(JSON.stringify({ b64_json: img.b64, image_data_url: `data:image/png;base64,${img.b64}`, provider: img.provider }), {
+    return new Response(JSON.stringify({ b64_json: stripDataUrl(result.url), image_data_url: result.url, provider: result.provider }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {

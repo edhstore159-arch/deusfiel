@@ -7,15 +7,13 @@ import { Button } from "@/kenia/components/ui/button";
 import { Textarea } from "@/kenia/components/ui/textarea";
 import { Label } from "@/kenia/components/ui/label";
 import { toast } from "sonner";
-import { Combine, Upload, Loader2, Download, X, Sparkles, ImageIcon, Package, Info, Wand2, Trash2, CreditCard, Lock, Camera, RotateCcw } from "lucide-react";
+import { Combine, Upload, Loader2, Download, X, Sparkles, ImageIcon, Package, Info, Wand2, Trash2, CreditCard, Lock, Camera, RotateCcw, AlertTriangle, CheckCircle2, Zap, Brain, Cpu } from "lucide-react";
 
 
-// Preset de rejuvenescimento facial preservando identidade
-const REJUVENATE_PROMPT = `Rejuvenescer o rosto da pessoa preservando integralmente sua identidade facial, proporções, formato do rosto, olhos, nariz, boca, mandíbula e características únicas. Reduzir suavemente rugas, linhas de expressão profundas, flacidez leve e sinais de envelhecimento da pele. Melhorar a textura da pele de forma natural, mantendo poros, detalhes e aparência realista. Preservar tom de pele, expressão facial, penteado e iluminação original. Não alterar idade para aparência infantil ou artificial. Não modificar traços étnicos, estrutura óssea, peso facial ou características que identifiquem a pessoa. Resultado fotorealista, alta definição, aspecto natural de 5 a 15 anos mais jovem, sem efeito plástico, sem excesso de suavização, sem filtros de beleza exagerados.
+// Preset de rejuvenescimento facial preservando identidade - ULTRA REALISTA
+const REJUVENATE_PROMPT = `REJUVENESCIMENTO FOTORREALISTA MÁXIMO — Preservar identidade facial 1:1 (formato do rosto, olhos, nariz, boca, mandíbula, proporções ósseas, traços étnicos, peso facial). Reduzir APENAS rugas dinâmicas e linhas de expressão profundas, flacidez leve. MANTER: poros visíveis, textura de pele real (subsurface scattering, micro-imperfeições, penugem facial, variações naturais de tom), sardas, pintas, cicatrizes, micro-rugas de expressão. Olhos: manter cor, formato, cílios individuais, brilho especular realista. Pele: NÃO suavizar excessivamente, NÃO efeito porcelana/plástico/boneca, NÃO remover poros. Iluminação e cor da pele idênticas à original. Resultado: 5-15 anos mais jovem, aparência natural, alta definição 8K, fotorrealismo DSLR (50mm f/1.8, ISO 200), profundidade de campo cinematográfica.
 
-Prompt negativo: Não mudar identidade, não alterar formato dos olhos, nariz ou boca, não afinar o rosto, não aumentar lábios, não modificar cor dos olhos, não trocar penteado, não criar aparência artificial, não aplicar efeito de boneca, não remover todos os poros, não alterar expressão facial, não adicionar maquiagem excessiva, não gerar rosto diferente, não modificar ângulo da foto, não criar simetria artificial.
-
-Identity preservation priority: maximum. Facial structure lock. Photorealistic age regression. Natural skin restoration. Maintain exact likeness.`;
+Negative prompt: changed identity, different person, modified face, redrawn face, beautified face, smoothed face, plastic skin, waxy skin, doll-like, airbrushed, foundation look, frequency separation artifacts, removed pores, removed freckles, removed moles, removed skin texture, altered eye shape, altered nose, altered mouth, altered jawline, symmetrized face, aged face, de-aged face aggressively, face-lift look, plastic surgery look, cartoon, illustration, 3d render, cgi, painting, digital art, anime, stylized, blurry, low quality, watermark.`;
 
 // Presets oficiais para redes sociais (px)
 const SOCIAL_PRESETS = [
@@ -347,16 +345,24 @@ function ImagePicker({ value, onChange, label, testidPrefix }) {
 }
 
 const PRESETS = [
-  { label: "🌍 Trocar país (Paris)", text: "Mantenha a mesma pessoa, mesma roupa, mesma pose e identidade facial. Troque APENAS o cenário ao fundo para Paris, com a Torre Eiffel visível ao fundo, luz natural fotorrealista, sem alterar a pessoa." },
-  { label: "🗽 Trocar país (Nova York)", text: "Preserve a pessoa, roupa, pose e identidade facial. Troque APENAS o fundo para uma rua de Nova York (Times Square), iluminação realista, sem modificar a pessoa." },
-  { label: "🗾 Trocar país (Tóquio)", text: "Preserve identidade, roupa e pose. Mude APENAS o cenário ao fundo para uma rua de Tóquio com letreiros neon (Shibuya), fotorrealista." },
-  { label: "🏖️ Trocar país (Rio - praia)", text: "Preserve a pessoa e identidade facial. Troque APENAS o fundo para a praia de Copacabana com o Pão de Açúcar ao longe, luz dourada de fim de tarde." },
-  { label: "💇 Cabelo loiro", text: "Mantenha integralmente o rosto, identidade, pele, roupa e fundo. Altere APENAS a cor do cabelo para loiro natural, preservando o mesmo corte, comprimento, volume e textura. Realista, sem mudar mais nada." },
-  { label: "💇 Cabelo ruivo", text: "Mantenha rosto e identidade. Altere APENAS a cor do cabelo para ruivo natural acobreado, mesmo corte e estilo." },
-  { label: "💇 Cabelo preto", text: "Mantenha rosto e identidade. Altere APENAS a cor do cabelo para preto natural, preservando o corte." },
-  { label: "👁️ Olhos azuis", text: "Mantenha 100% da identidade facial, formato dos olhos, expressão e maquiagem. Altere APENAS a cor da íris para azul natural realista." },
-  { label: "👁️ Olhos verdes", text: "Mantenha rosto e identidade. Altere APENAS a cor da íris para verde natural realista." },
-  { label: "👁️ Olhos castanhos", text: "Mantenha rosto e identidade. Altere APENAS a cor da íris para castanho natural realista." },
+  // --- ESCRITÓRIO DE ADVOCACIA - CAMPANHAS PROFISSIONAIS ---
+  { label: "⚖️ Advocacia: Violência contra Mulher", text: "Ultra-realistic professional photography for a prestigious Brazilian law firm social media campaign. Theme: violence against women and women's legal rights. A realistic Brazilian woman sitting near a large office window, with a thoughtful and confident expression, natural facial features, authentic skin texture, elegant neutral clothing, cinematic natural lighting, sophisticated modern law office in the background, dark navy blue and subtle gold color palette, emotional but respectful atmosphere, premium editorial photography, professional advertising campaign, shot on an 85mm lens, shallow depth of field, photorealistic, highly detailed, realistic proportions, 4K quality, vertical composition, Instagram post 4:5 ratio. Leave clean negative space for Portuguese headline and law firm logo. No illustrations, no cartoon, no distorted faces, no artificial-looking skin, no watermark." },
+  { label: "⚖️ Advocacia: Direito de Família", text: "Ultra-realistic professional photography for prestigious Brazilian law firm. Theme: family law, divorce, child custody. A realistic Brazilian couple in a modern law office mediation setting, calm and composed expressions, natural skin texture with visible pores, elegant business casual attire, cinematic Rembrandt lighting, sophisticated office with legal books and subtle navy/gold accents, respectful and hopeful atmosphere, editorial quality, shot on 85mm lens, shallow depth of field, 4K, vertical 4:5 Instagram format, negative space for Portuguese headline and logo. Photorealistic, no artificial skin, no distortions." },
+  { label: "⚖️ Advocacia: Direito Trabalhista", text: "Ultra-realistic professional photography for prestigious Brazilian law firm. Theme: labor rights, unfair dismissal, workplace justice. A realistic Brazilian worker in professional setting, confident posture, authentic skin texture, natural lighting from office windows, modern law office background with subtle navy blue and gold color palette, empowering and dignified atmosphere, premium editorial photography, 85mm lens, shallow depth of field, 4K quality, vertical 4:5 Instagram format, clean negative space for Portuguese text and logo. Photorealistic, highly detailed, no illustrations." },
+  { label: "⚖️ Advocacia: Previdenciário/INSS", text: "Ultra-realistic professional photography for prestigious Brazilian law firm. Theme: social security, retirement, INSS benefits. A realistic older Brazilian person in a warm law office consultation, genuine expression with natural wrinkles and skin texture, comfortable clothing, soft cinematic lighting, elegant office with legal credentials visible, navy blue and gold palette, trustworthy and compassionate atmosphere, professional advertising campaign, 85mm lens, 4K, vertical 4:5 format, space for headline/logo. Photorealistic, respectful, no artificial look." },
+  { label: "⚖️ Advocacia: Direito Bancário/Consumidor", text: "Ultra-realistic professional photography for prestigious Brazilian law firm. Theme: banking disputes, consumer rights, abusive contracts. A realistic Brazilian professional reviewing documents in modern law office, focused expression, natural skin pores and texture, sophisticated business attire, cinematic lighting with navy/gold accents, premium editorial quality, authoritative yet approachable atmosphere, 85mm lens, shallow depth of field, 4K, vertical 4:5 Instagram format, negative space for Portuguese text and firm branding. No AI artifacts, no plastic skin." },
+
+  // --- EDIÇÕES LOCALIZADAS ---
+  { label: "🌍 Trocar país (Paris)", text: "BACKGROUND REPLACEMENT — Keep the person 1:1 identical (face, hair, skin, clothing, pose, body proportions, identity). REPLACE ONLY the background with Paris, Torre Eiffel visible, natural daylight, photorealistic. Relight subject to match Paris lighting seamlessly. 8K DSLR quality, real skin texture preserved, no cutout look." },
+  { label: "🗽 Trocar país (Nova York)", text: "BACKGROUND REPLACEMENT — Person unchanged 1:1 (identity, face, hair, clothing, pose). NEW background: NYC Times Square, cinematic lighting, photorealistic. Match subject lighting to scene (neon reflections, ambient city light). Real skin pores, micro-imperfections preserved. No collage, seamless integration." },
+  { label: "🗾 Trocar país (Tóquio)", text: "BACKGROUND REPLACEMENT — Preserve person exactly (face, hair, skin, outfit, pose). NEW background: Tokyo Shibuya crossing, neon signs, night photography, photorealistic. Relight subject for neon color cast (cyan/magenta rim lights), subsurface scattering on skin. 8K, real skin texture." },
+  { label: "🏖️ Trocar país (Rio - praia)", text: "BACKGROUND REPLACEMENT — Person 1:1 preserved (identity, face, hair, clothing, pose). NEW background: Copacabana beach, Pão de Açúcar distant, golden hour sunset, photorealistic. Warm directional sunlight on subject, sand reflections, ocean spray atmosphere. Real skin with pores, subsurface scattering at ears/nose." },
+  { label: "💇 Cabelo loiro", text: "LOCALIZED HAIR COLOR EDIT — Preserve 100%: face, identity, skin, eyes, clothing, background, pose, haircut structure. CHANGE ONLY hair color to natural blonde (honey/warm platinum), same cut/length/volume/texture/strands. Realistic hair physics, individual strands visible, natural root-to-tip gradient. No helmet hair, no wig look." },
+  { label: "💇 Cabelo ruivo", text: "LOCALIZED HAIR COLOR EDIT — Face/identity/skin/clothing/background/pose/cut 100% preserved. ONLY hair color to natural copper red (auburn), same style/strands/texture. Photorealistic hair strands, subsurface scattering in hair, natural highlights." },
+  { label: "💇 Cabelo preto", text: "LOCALIZED HAIR COLOR EDIT — Everything preserved 1:1 except hair color to natural deep black (cool/neutral), same cut/style/strands. Realistic hair sheen, individual strands, no helmet effect." },
+  { label: "👁️ Olhos azuis", text: "LOCALIZED EYE COLOR EDIT — 100% identity preserved (face shape, skin, hair, clothing, background, pose). ONLY iris color to natural realistic blue (not contact-lens bright). Preserve limbal ring, pupil, sclera, eyelashes, catchlights, micro-veins in sclera. Photorealistic eye wetness." },
+  { label: "👁️ Olhos verdes", text: "LOCALIZED EYE COLOR EDIT — Full identity locked. ONLY iris to natural green (hazel/emerald), preserve limbal ring, pupil, lashes, catchlights, sclera detail. Realistic eye texture." },
+  { label: "👁️ Olhos castanhos", text: "LOCALIZED EYE COLOR EDIT — Identity 1:1 preserved. ONLY iris to natural warm brown, preserve all eye anatomy (limbal ring, pupil, lashes, catchlights, sclera veins). Photorealistic." },
 ];
 
 function EmergentBalance() {
@@ -422,6 +428,71 @@ function EmergentBalance() {
         {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Atualizar"}
       </Button>
     </div>
+  );
+}
+
+
+// Indicador de qualidade do provedor de IA
+function ImageQualityIndicator() {
+  const [providers, setProviders] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const checkProviders = async () => {
+      try {
+        const { data } = await supabase.functions.invoke("check-image-providers", { body: {} });
+        setProviders(data);
+      } catch (e) {
+        // Fallback: verifica variáveis de ambiente conhecidas
+        setProviders({
+          emergent: true,
+          openai: false,
+          gemini: false,
+          lovable: false,
+          pollinations: true,
+          recommended: "Configure OPENAI_API_KEY ou GEMINI_API_KEY no Supabase para qualidade máxima (GPT-Image-1 / Gemini Nano Banana direto).",
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+    checkProviders();
+  }, []);
+
+  if (loading) return null;
+
+  const hasHighQuality = providers?.openai || providers?.gemini || providers?.lovable;
+  const currentProvider = providers?.emergent ? "Emergent (Vertex AI)" : (providers?.pollinations ? "Pollinations (gratuito)" : "Desconhecido");
+
+  return (
+    <Card className={`p-4 border-${hasHighQuality ? "emerald" : "amber"}-700/50 bg-${hasHighQuality ? "emerald" : "amber"}-900/20`}>
+      <div className="flex items-start gap-3">
+        <div className={`w-8 h-8 rounded-full flex items-center justify-center ${hasHighQuality ? "bg-emerald-600" : "bg-amber-600"}`}>
+          {hasHighQuality ? <CheckCircle2 className="w-5 h-5 text-white" /> : <AlertTriangle className="w-5 h-5 text-white" />}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="font-semibold text-gold-200">Qualidade da IA:</span>
+            <span className={`px-2 py-0.5 rounded text-xs font-medium ${hasHighQuality ? "bg-emerald-600 text-white" : "bg-amber-600 text-white"}`}>
+              {hasHighQuality ? "ALTA (Fotorrealista)" : "BÁSICA (Limitada)"}
+            </span>
+          </div>
+          <p className="text-xs text-nude-400 mt-1">
+            Provedor atual: <strong className="text-gold-300">{currentProvider}</strong>
+            {hasHighQuality ? " — GPT-Image-1 / Gemini Nano Banana ativo" : " — Usando fallback Vertex AI (qualidade menor)"}
+          </p>
+          {!hasHighQuality && (
+            <div className="mt-2 p-2 rounded bg-nude-900/50 border border-nude-700 text-xs text-nude-300 space-y-1">
+              <p><strong>Para qualidade fotorrealista máxima, configure no Supabase (Edge Functions → Environment Variables):</strong></p>
+              <p className="font-mono text-green-400">OPENAI_API_KEY=sk-...  (habilita GPT-Image-1 — MELHOR qualidade)</p>
+              <p className="font-mono text-blue-400">GEMINI_API_KEY=...  (habilita Gemini Nano Banana direto)</p>
+              <p className="font-mono text-purple-400">LOVABLE_API_KEY=...  (habilita Lovable Gateway)</p>
+              <p className="text-nude-500">Pollinations é gratuito mas não aceita imagens de referência para edição/fusão.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -855,6 +926,7 @@ export default function ImageFusion() {
 
         <Card className="max-w-5xl mx-auto p-5 bg-nude-900/60 border-gold-900/40 mt-5">
           <EmergentBalance />
+          <ImageQualityIndicator />
           <div className="flex items-center justify-between flex-wrap gap-2 mt-3">
             <Label className="text-gold-200">Instrução adicional (opcional)</Label>
           </div>

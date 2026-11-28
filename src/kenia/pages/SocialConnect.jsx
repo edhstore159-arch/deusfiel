@@ -42,28 +42,16 @@ export default function SocialConnect() {
 
   return (
     <div className="h-full flex flex-col bg-nude-50">
-      {/* Hero header */}
+      {/* Hero header - simplified */}
       <div className="px-6 pt-6 pb-8 bg-gradient-to-b from-nude-900 to-nude-800">
         <div className="max-w-5xl mx-auto">
-          <div className="flex items-center gap-2 text-gold-400 text-[10px] uppercase tracking-widest font-semibold mb-2">
-            <Share2 className="w-3 h-3" /> Marketing · Multi-Plataforma
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white flex items-center gap-3">
-            Conectar Redes Sociais
-          </h1>
-          <p className="text-sm text-nude-400 mt-2 max-w-2xl">
-            Autorize o acesso OAuth às suas contas para agendar e publicar automaticamente.
-            Todas as conexões são seguras e você pode desconectar a qualquer momento.
-          </p>
-
-          {/* Quick stats */}
-          <div className="flex flex-wrap gap-3 mt-5">
+          <div className="flex flex-wrap gap-3">
             <div className="bg-white/10 backdrop-blur rounded-lg px-4 py-2.5 border border-white/10">
               <div className="text-[10px] text-nude-400 uppercase tracking-wider">Criativos prontos</div>
               <div className="text-lg font-bold text-white">{items.length}</div>
             </div>
             <div className="bg-white/10 backdrop-blur rounded-lg px-4 py-2.5 border border-white/10">
-              <div className="text-[10px] text-nude-400 uppercase tracking-wider">Redes suportadas</div>
+              <div className="text-[10px] text-nude-400 uppercase tracking-wider">Redes conectadas</div>
               <div className="text-lg font-bold text-white">8</div>
             </div>
             <Link to="/app/creatives/gallery">
@@ -129,42 +117,6 @@ export default function SocialConnect() {
               </Card>
             </Link>
           </div>
-
-          {/* Recent creatives */}
-          {items.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-lg font-serif font-semibold text-nude-900 flex items-center gap-2">
-                  <ImageIcon className="w-5 h-5 text-gold-500" />
-                  Criativos recentes
-                  <Badge variant="secondary" className="text-[10px] ml-1">{items.length}</Badge>
-                </h2>
-                <Button asChild variant="outline" size="sm" className="text-xs">
-                  <Link to="/app/creatives/gallery">Ver todos <ArrowRight className="w-3 h-3 ml-1" /></Link>
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {items.slice(0, 8).map((it, idx) => {
-                  const src = srcOf(it);
-                  return (
-                    <Card key={it.id || `c-${idx}`} className="overflow-hidden border-nude-200 hover:shadow-sm transition-all">
-                      {src ? (
-                        <img src={src} alt={it.title || `Criativo ${idx + 1}`} className="w-full h-36 object-cover" loading="lazy" />
-                      ) : (
-                        <div className="w-full h-36 bg-nude-100 flex items-center justify-center text-nude-400 text-xs">Sem imagem</div>
-                      )}
-                      <div className="p-2.5">
-                        <p className="text-xs font-medium text-nude-800 truncate">{it.title || "Sem título"}</p>
-                        {it.network && (
-                          <Badge variant="secondary" className="text-[9px] mt-1">{it.network}</Badge>
-                        )}
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
