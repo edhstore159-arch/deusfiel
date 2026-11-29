@@ -2373,10 +2373,15 @@ Seja breve e direta.`;
         );
       }
     } else {
+      // Higher token limits for judge actions due to very long PROTOCOLO v8.0 prompt
+      const judgeMaxTokens = 8000;
+      const standardMaxTokens = action === "generate_case" ? 2000 : 4000;
+      const maxTokensForAction = action === "improve_judge_sentence" || action === "auto_correct" ? judgeMaxTokens : standardMaxTokens;
+
       aiResult = await aiChat({
         messages,
         temperature: action === "improve_judge_sentence" ? 0.2 : action === "evaluate_and_correct" ? 0.5 : 0.8,
-        maxTokens: action === "generate_case" ? 2000 : action === "improve_judge_sentence" ? 5000 : 4000,
+        maxTokens: maxTokensForAction,
         preferFastProvider: true,
       });
 
@@ -2385,7 +2390,7 @@ Seja breve e direta.`;
         aiResult = await aiChat({
           messages,
           temperature: action === "evaluate_and_correct" ? 0.5 : 0.8,
-          maxTokens: action === "generate_case" ? 2000 : 4000,
+          maxTokens: action === "improve_judge_sentence" || action === "auto_correct" ? judgeMaxTokens : standardMaxTokens,
         });
       }
 
@@ -2406,12 +2411,14 @@ Seja breve e direta.`;
 
     if (!parsed && rawText.length > 100) {
       console.warn("[training-ai] Primeira tentativa de parse falhou, tentando com provider diferente...");
+      const judgeMaxTokens = 8000;
+      const retryMaxTokens = action === "improve_judge_sentence" || action === "auto_correct" ? judgeMaxTokens : 5000;
       const retryResult = await aiChat({
         messages: [...messages, { role: "user", content: action === "improve_judge_sentence"
           ? "ERRO CRÍTICO: Você retornou texto solto em vez de JSON. Responda AGORA APENAS com o JSON válido completo: {\"corrected_response\":\"...\",\"changes\":[],\"summary\":\"...\"}. NENHUM texto fora do JSON."
           : "IMPORTANTE: Responda APENAS em JSON válido, sem texto adicional." }],
         temperature: action === "improve_judge_sentence" ? 0.1 : 0.2,
-        maxTokens: 5000,
+        maxTokens: retryMaxTokens,
       });
       if (retryResult.ok) {
         const retryText = retryResult.data?.choices?.[0]?.message?.content || "";
@@ -2420,9 +2427,9 @@ Seja breve e direta.`;
       }
     }
 
-    // Second retry specifically for improve_judge_sentence with even stricter prompt
-    if (!parsed && action === "improve_judge_sentence" && rawText.length > 100) {
-      console.warn("[training-ai] Segunda tentativa de parse para improve_judge_sentence...");
+    // Second retry specifically for improve_judge_sentence/auto_correct with even stricter prompt
+    if (!parsed && (action === "improve_judge_sentence" || action === "auto_correct") && rawText.length > 100) {
+      console.warn("[training-ai] Segunda tentativa de parse para", action, "...");
       const retry2Result = await aiChat({
         messages: [
           { role: "system", content: `RETORNE SOMENTE JSON VÁLIDO. FORMATO EXATO:
@@ -2435,7 +2442,7 @@ NÃO ESCREVA A SENTENÇA FORA DO JSON.` },
           { role: "user", content: userContent },
         ],
         temperature: 0.05,
-        maxTokens: 5000,
+        maxTokens: 8000,
       });
       if (retry2Result.ok) {
         const retry2Text = retry2Result.data?.choices?.[0]?.message?.content || "";
