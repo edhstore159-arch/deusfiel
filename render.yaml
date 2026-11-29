@@ -15,7 +15,9 @@ services:
       - key: VITE_SUPABASE_PROJECT_ID
         value: uzzbgjwpfxokagrvmdoa
       - key: VITE_BACKEND_URL
-        value: https://backend-gygy.onrender.com
+        value: https://deusfiel-baileys.onrender.com
+      - key: VITE_BAILEYS_URL
+        value: https://deusfiel-baileys.onrender.com
       # Chaves sensíveis - configure no dashboard da Render (sync: false)
       - key: VITE_GROQ_API_KEY
         sync: false
@@ -43,12 +45,51 @@ services:
         destination: /index.html
 
   # ============================================
-  # BACKEND - publicado separadamente
+  # BAILeYS WHATSAPP SIDECAR - Node.js Web Service
   # ============================================
-  # O backend Baileys (FastAPI + Node sidecar) é publicado a partir de
-  # backend/render.yaml como o serviço "backend-gygy". O frontend acima
-  # aponta para ele em VITE_BACKEND_URL.
-  #
-  # Não declare outro serviço de backend aqui: o Render usa o nome do
-  # serviço como identidade e um segundo blueprint (deusfiel-backend)
-  # acabava apontando para uma URL que não existe (404).
+  # Necessário para WhatsApp real (QR code, mensagens, etc.)
+  # Precisa de disco persistente (auth_info) para manter sessão
+  - type: web
+    name: deusfiel-baileys
+    runtime: node
+    plan: starter
+    rootDir: baileys-service
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BAILEYS_PORT
+        value: "8002"
+      - key: BAILEYS_AUTH_DIR
+        value: /opt/render/project/src/auth_info
+      - key: BAILEYS_INTERNAL_TOKEN
+        value: legalflow-baileys-2026
+      - key: BACKEND_WEBHOOK
+        value: https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys
+      - key: KEEP_ALIVE_INTERVAL_MS
+        value: "25000"
+      - key: CONNECT_TIMEOUT_MS
+        value: "60000"
+      # API Keys para IA da secretária (opcional - para fallback local)
+      - key: NEMOTRON_API_KEY
+        sync: false
+      - key: ZAI_API_KEY
+        sync: false
+      - key: ZEN_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: FCC_AUTH_TOKEN
+        sync: false
+    # Disco persistente para armazenar auth_info (sessão WhatsApp)
+    # IMPORTANTE: Crie no dashboard Render: Settings > Disks > Add Disk
+    # Name: baileys-auth, Mount Path: /opt/render/project/src/auth_info, Size: 1GB
+    # Se não criar o disco, a sessão será perdida a cada deploy/reinício
+
+  # ============================================
+  # BACKEND PYTHON (FastAPI) - publicado separadamente
+  # ============================================
+  # O backend FastAPI é publicado a partir de backend/render.yaml
+  # como o serviço "backend-gygy". O Baileys sidecar encaminha
+  # webhooks para ele via BACKEND_WEBHOOK.
