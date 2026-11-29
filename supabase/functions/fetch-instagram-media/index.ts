@@ -81,8 +81,15 @@ Deno.serve(async (req: Request) => {
 
     if (!token) {
       return new Response(JSON.stringify({
-        error: "access_token obrigatório para buscar mídia do Instagram",
-        hint: "Conecte sua conta Instagram no painel (Configurações > Instagram) ou forneça access_token na requisição"
+        error: "Instagram não conectado",
+        message: "Você precisa conectar sua conta Instagram primeiro para baixar posts de concorrentes.",
+        steps: [
+          "1. Vá na página 'Criativos' no menu lateral",
+          "2. Clique em 'Conectar Instagram'",
+          "3. Autorize o acesso no Facebook/Instagram",
+          "4. Volte aqui e tente novamente"
+        ],
+        hint: "Ou forneça access_token manualmente na requisição (para testes)"
       }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
