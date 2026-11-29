@@ -23,11 +23,12 @@ const {
   Browsers,
   downloadMediaMessage,
   jidNormalizedUser,
-  isJidUser,
   isLidUser,
 } = require("@whiskeysockets/baileys");
 
-const PORT = parseInt(process.env.BAILEYS_PORT || process.env.PORT || "8002", 10);
+// Render (and most PaaS) inject PORT; it MUST take precedence over BAILEYS_PORT,
+// otherwise the app listens on a port the platform router never reaches.
+const PORT = parseInt(process.env.PORT || process.env.BAILEYS_PORT || "8002", 10);
 const AUTH_DIR = process.env.BAILEYS_AUTH_DIR || path.join(__dirname, "auth_info");
 const INTERNAL_TOKEN = process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026";
 const KEEP_ALIVE_INTERVAL_MS = parseInt(process.env.KEEP_ALIVE_INTERVAL_MS || "25000", 10);
@@ -96,10 +97,9 @@ async function startSock() {
     version: [2, 3000, 1015901307],
   }));
 
-  sock = makeWASocket({
+  const currentSock = makeWASocket({
     version,
     auth: state,
-    printQRInTerminal: false,
     browser: Browsers.appropriate("LegalFlow"),
     logger,
     syncFullHistory: false,
@@ -123,9 +123,14 @@ async function startSock() {
     retryRequestDelayMs: 350,
   });
 
-  sock.ev.on("creds.update", saveCreds);
+  sock = currentSock;
 
-  sock.ev.on("connection.update", async (update) => {
+  currentSock.ev.on("creds.update", saveCreds);
+
+  currentSock.ev.on("connection.update", async (update) => {
+    // Ignora eventos de sockets antigos após reconnect/refresh manual.
+    if (sock !== currentSock) return;
+
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       qrRaw = qr;
@@ -146,7 +151,7 @@ async function startSock() {
       qrGeneratedAt = null;
       lastError = null;
       reconnectAttempts = 0; // reset backoff on success
-      me = sock.user || null;
+      me = currentSock.user || null;
       console.log("[baileys] connected as", me?.id);
     }
     if (connection === "close") {
@@ -186,7 +191,7 @@ async function startSock() {
     }
   });
 
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+  currentSock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
       try {
@@ -289,9 +294,31 @@ async function startSock() {
 const app = express();
 app.use(express.json({ limit: "4mb" }));
 
+// CORS — the dashboard (deusfiel.onrender.com) calls this service directly.
+app.use((req, res, next) => {
+  res.header("Access-Control-Allow-Origin", process.env.CORS_ORIGIN || "*");
+  res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  res.header(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, x-internal-token, apikey, x-client-info",
+  );
+  res.header("Access-Control-Max-Age", "86400");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+function extractToken(req) {
+  const headerToken = req.header("x-internal-token");
+  if (headerToken) return headerToken;
+  const auth = req.header("authorization") || "";
+  const bearer = auth.match(/^Bearer\s+(.+)$/i);
+  if (bearer) return bearer[1].trim();
+  if (typeof req.query?.token === "string") return req.query.token;
+  return "";
+}
+
 function authMiddleware(req, res, next) {
-  const token = req.header("x-internal-token");
-  if (token !== INTERNAL_TOKEN) {
+  if (extractToken(req) !== INTERNAL_TOKEN) {
     return res.status(401).json({ ok: false, error: "unauthorized" });
   }
   next();
@@ -305,12 +332,15 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "baileys" }));
 const BAILEYS_PREFIX = "/api/whatsapp/baileys";
 
 app.get(`${BAILEYS_PREFIX}/status`, authMiddleware, (_req, res) => {
+  const qrAgeMs = qrGeneratedAt ? Date.now() - qrGeneratedAt : null;
   res.json({
     ok: true,
     connected: connectionState === "open",
     state: connectionState,
     me: me ? { id: me.id, name: me.name } : null,
     has_qr: !!qrDataUri,
+    qr_available: !!qrDataUri,
+    qr_expires_in_s: qrAgeMs !== null ? Math.max(0, 60 - Math.round(qrAgeMs / 1000)) : null,
     last_error: lastError,
   });
 });
@@ -352,6 +382,28 @@ app.post(`${BAILEYS_PREFIX}/reconnect`, authMiddleware, async (_req, res) => {
     jidRouteCache.clear();
     setTimeout(startSock, 1000);
     res.json({ ok: true, message: "Sessão zerada. Em ~5s aparece um novo QR." });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+/**
+ * POST /refresh — reinicia o socket SEM apagar auth_info (mantém a sessão).
+ * Se já houver sessão registrada, reconecta sem QR; se não, gera um QR novo.
+ */
+app.post(`${BAILEYS_PREFIX}/refresh`, authMiddleware, async (_req, res) => {
+  try {
+    if (sock) {
+      try { await sock.end(); } catch (_) {}
+    }
+    qrRaw = null;
+    qrDataUri = null;
+    qrGeneratedAt = null;
+    connectionState = "close";
+    lastError = null;
+    reconnectAttempts = 0;
+    setTimeout(startSock, 500);
+    res.json({ ok: true, message: "Conexão reiniciada. Se necessário, um novo QR aparecerá." });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }

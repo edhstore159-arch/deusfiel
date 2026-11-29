@@ -5,7 +5,7 @@ const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const appId = Deno.env.get("INSTAGRAM_APP_ID")!;
 const appSecret = Deno.env.get("INSTAGRAM_APP_SECRET")!;
-const redirectUri = Deno.env.get("INSTAGRAM_REDIRECT_URI") || `${new URL(supabaseUrl).origin}/auth/callback`;
+const redirectUri = Deno.env.get("INSTAGRAM_REDIRECT_URI") || `${supabaseUrl}/functions/v1/instagram-oauth-callback`;
 
 if (!appId || !appSecret) {
   throw new Error("INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET must be set in Supabase secrets");
@@ -118,15 +118,15 @@ Deno.serve(async (req) => {
     // we'll use the fact that the user just authenticated. In a real app, you'd store state->user mapping.
     // For this implementation, we'll use the service role to find users with matching state in metadata.
 
-    // Get all users (this is a workaround - in production, store state in a dedicated table)
-    const { data: users } = await supabase.auth.admin.listUsers();
-
+    // Find the user whose stored OAuth state matches (paginate through all users)
     let targetUser = null;
-    for (const u of users?.users || []) {
-      if (u.user_metadata?.ig_oauth_state === state) {
-        targetUser = u;
-        break;
-      }
+    let page = 1;
+    while (!targetUser) {
+      const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error || !data?.users?.length) break;
+      targetUser = data.users.find((u) => u.user_metadata?.ig_oauth_state === state) || null;
+      if (data.users.length < 1000) break;
+      page++;
     }
 
     if (!targetUser) {

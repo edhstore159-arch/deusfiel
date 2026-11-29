@@ -5,13 +5,14 @@ import { Badge } from "@/kenia/components/ui/badge";
 import { Input } from "@/kenia/components/ui/input";
 import { Label } from "@/kenia/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/kenia/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/kenia/components/ui/dialog";
 import {
   TrendingUp, BarChart3,
   Sparkles, Loader2, Trash2, Plus, Eye, Heart, MessageCircle,
   Share2, Instagram, Target, Zap, AlertTriangle, CheckCircle2, X,
   Download, Copy, Image, Video, FileText, Maximize2,
   Users, Award, TrendingUp as TrendingUpIcon, Table,
-  Facebook, Linkedin, Twitter, Youtube,
+  Facebook, Linkedin, Twitter, Youtube, KeyRound,
 } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -23,6 +24,11 @@ import { toast } from "sonner";
 
 const STORAGE_KEY = "dstboard:competitors.v1";
 const ANALYSIS_KEY = "dstboard:competitor-analysis.v1";
+const IG_SESSION_KEY = "dstboard:instagram-sessionid.v1";
+
+const readIgSessionId = () => {
+  try { return localStorage.getItem(IG_SESSION_KEY) || ""; } catch { return ""; }
+};
 
 const formatNumber = (n) => {
   if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
@@ -51,6 +57,21 @@ export default function CompetitorAnalysis() {
   const [formName, setFormName] = useState("");
   const [formNiche, setFormNiche] = useState(" advocacia");
   const [showForm, setShowForm] = useState(false);
+  const [igSessionId, setIgSessionId] = useState(readIgSessionId);
+  const [igLoginOpen, setIgLoginOpen] = useState(false);
+  const [igSessionInput, setIgSessionInput] = useState(readIgSessionId);
+
+  const saveIgSession = () => {
+    const value = (igSessionInput || "").trim();
+    try {
+      if (value) localStorage.setItem(IG_SESSION_KEY, value);
+      else localStorage.removeItem(IG_SESSION_KEY);
+    } catch {}
+    setIgSessionId(value);
+    setIgLoginOpen(false);
+    if (value) toast.success("Instagram conectado no modo fácil!");
+    else toast.info("Sessão do Instagram removida.");
+  };
 
   useEffect(() => {
     setCompetitors(readCompetitors());
@@ -93,242 +114,55 @@ export default function CompetitorAnalysis() {
       const token = sess?.session?.access_token;
       const supaUrl = import.meta.env.VITE_SUPABASE_URL;
       const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-
-      const prompt = `Você é um especialista em marketing digital para escritórios de advocacia. Analise o perfil Instagram @${comp.handle} (possivelmente um escritório de advocacia${comp.niche ? ` focado em ${comp.niche}` : ""}).
-
-Gere uma análise completa e detalhada em JSON com a seguinte estrutura EXATA (sem markdown, sem código json, apenas o JSON puro):
-
-{
-  "profile": {
-    "username": "@${comp.handle}",
-    "name": "${comp.name}",
-    "followers": número_realista,
-    "following": número_realista,
-    "posts_count": número_realista,
-    "bio": "descrição provável do bio",
-    "category": "Lawyer/Law Firm",
-    "is_business": true
-  },
-  "engagement": {
-    "avg_likes": número,
-    "avg_comments": número,
-    "avg_shares": número,
-    "avg_saves": número,
-    "engagement_rate": "percentual (ex: 3.5%)",
-    "reach_avg": número,
-    "impressions_avg": número
-  },
-  "content_strategy": {
-    "posts_per_week": número,
-    "best_days": ["segunda", "quarta", "sexta"],
-    "best_times": ["09:00", "14:00", "18:00"],
-    "formats": {
-      "reels": percentual,
-      "carousels": percentual,
-      "images": percentual,
-      "stories": percentual
-    },
-    "content_themes": ["tema1", "tema2", "tema3"],
-    "hashtag_strategy": "análise das hashtags usadas",
-    "caption_style": "estilo das legendas"
-  },
-  "top_posts": [
-    {
-      "type": "reel",
-      "theme": "tema do post",
-      "likes": número,
-      "comments": número,
-      "engagement": "alto",
-      "why_it_works": "por que funcionou",
-      "creative": {
-        "caption": "legenda completa do post com emojis e call-to-action",
-        "hashtags": ["#hashtag1", "#hashtag2", "#hashtag3", "#hashtag4", "#hashtag5"],
-        "media_type": "video",
-        "media_description": "descrição detalhada do que aparece no vídeo/imagem: cenário, pessoas, texto na tela, transições, música",
-        "hook": "primeiros 3 segundos que prendem a atenção",
-        "cta": "call-to-action usado (ex: comente, salve, compartilhe, link na bio)",
-        "duration_seconds": 45,
-        "music_trend": "nome da música/tendência de áudio se aplicável"
-      }
-    },
-    {
-      "type": "carousel",
-      "theme": "outro tema",
-      "likes": número,
-      "comments": número,
-      "engagement": "médio",
-      "why_it_works": "por que funcionou",
-      "creative": {
-        "caption": "legenda completa",
-        "hashtags": ["#tag1", "#tag2", "#tag3"],
-        "media_type": "image",
-        "media_description": "descrição da imagem",
-        "hook": "hook do post",
-        "cta": "call-to-action",
-        "duration_seconds": null,
-        "music_trend": null
-      }
-    },
-    {
-      "type": "image",
-      "theme": "terceiro tema",
-      "likes": número,
-      "comments": número,
-      "engagement": "alto",
-      "why_it_works": "por que funcionou",
-      "creative": {
-        "caption": "legenda completa",
-        "hashtags": ["#tag1", "#tag2"],
-        "media_type": "image",
-        "media_description": "descrição da imagem",
-        "hook": "hook do post",
-        "cta": "call-to-action",
-        "duration_seconds": null,
-        "music_trend": null
-      }
-    }
-  ],
-  "worst_posts": [
-    {
-      "type": "image",
-      "theme": "tema fraco",
-      "likes": número_baixo,
-      "comments": número_baixo,
-      "engagement": "baixo",
-      "why_it_failed": "por que não funcionou",
-      "creative": {
-        "caption": "legenda completa do post",
-        "hashtags": ["#hashtag1", "#hashtag2"],
-        "media_type": "image",
-        "media_description": "descrição do que aparece na imagem",
-        "hook": "tentativa de hook",
-        "cta": "call-to-action usado",
-        "issues": ["problema1", "problema2"],
-        "duration_seconds": null,
-        "music_trend": null
-      }
-    },
-    {
-      "type": "reel",
-      "theme": "outro tema fraco",
-      "likes": número_baixo,
-      "comments": número_baixo,
-      "engagement": "baixo",
-      "why_it_failed": "por que não funcionou",
-      "creative": {
-        "caption": "legenda completa",
-        "hashtags": ["#tag1"],
-        "media_type": "video",
-        "media_description": "descrição do vídeo",
-        "hook": "hook fraco",
-        "cta": "cta fraco",
-        "issues": ["problema1", "problema2", "problema3"],
-        "duration_seconds": 30,
-        "music_trend": "áudio não viral"
-      }
-    }
-  ],
-  "weaknesses": ["fraqueza1", "fraqueza2", "fraqueza3"],
-  "opportunities": ["oportunidade1", "oportunidade2", "oportunidade3"],
-  "recommendations": ["recomendação1", "recomendação2", "recomendação3", "recomendação4", "recomendação5"],
-  "overall_score": número_de_1_a_100,
-  "verdict": "veredicto curto sobre o perfil"
-}
-
-IMPORTANTE:
-- Retorne APENAS o JSON válido, sem markdown, sem texto antes ou depois, sem explicações
-- Inclua 3 top_posts e 2 worst_posts com objetos "creative" completos
-- Todos os números devem ser realistas para um escritório de advocacia no Instagram brasileiro
-- engagement_rate como string com % (ex: "3.2%")
-- media_type: "video" para reels, "image" para posts/carousels`;
-
-      // Robust JSON extraction with bracket balancing
-      const extractJSON = (text) => {
-        if (!text) return null;
-        let start = -1;
-        let depth = 0;
-        let inString = false;
-        let escape = false;
-        for (let i = 0; i < text.length; i++) {
-          const ch = text[i];
-          if (inString) {
-            if (escape) escape = false;
-            else if (ch === '\\') escape = true;
-            else if (ch === '"') inString = false;
-          } else {
-            if (ch === '"') inString = true;
-            else if (ch === '{') {
-              if (depth === 0 && start === -1) start = i;
-              depth++;
-            } else if (ch === '}') {
-              if (depth > 0) depth--;
-              if (depth === 0 && start !== -1) {
-                const candidate = text.slice(start, i + 1);
-                try { return JSON.parse(candidate); } catch {}
-                start = -1; // try next object
-              }
-            }
-          }
-        }
-        // Fallback: simple regex match
-        const m = text.match(/\{[\s\S]*\}/);
-        if (m) try { return JSON.parse(m[0]); } catch {}
-        return null;
+      const headers = {
+        "Content-Type": "application/json",
+        apikey: anonKey || "",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
 
-      const resp = await fetch(`${supaUrl}/functions/v1/judge-ai`, {
+      let posts = [];
+      try {
+        const mediaResp = await fetch(`${supaUrl}/functions/v1/fetch-instagram-media`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            username: comp.handle,
+            limit: 25,
+            ...(igSessionId ? { session_id: igSessionId } : {}),
+          }),
+        });
+        if (mediaResp.ok) {
+          const mediaData = await mediaResp.json();
+          posts = mediaData.media || [];
+        }
+      } catch {}
+
+      const resp = await fetch(`${supaUrl}/functions/v1/competitor-analysis`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: anonKey || "",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ case: prompt, model: "big-pickle" }),
+        headers,
+        body: JSON.stringify({
+          handle: comp.handle,
+          name: comp.name,
+          niche: comp.niche,
+          posts: posts.map((p) => ({
+            type: p.media_type,
+            caption: p.caption,
+            timestamp: p.timestamp,
+            likes: p.like_count,
+            comments: p.comments_count,
+            permalink: p.permalink,
+          })),
+        }),
       });
 
-      const ct = resp.headers.get("Content-Type") || "";
-      if (!resp.ok || !resp.body) {
-        const t = await resp.text().catch(() => "");
-        throw new Error(t || `HTTP ${resp.status}`);
-      }
-
-      let acc = "";
-      if (ct.includes("text/event-stream")) {
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() || "";
-          for (const line of lines) {
-            const s = line.trim();
-            if (!s.startsWith("data:")) continue;
-            const payload = s.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
-            try {
-              const j = JSON.parse(payload);
-              const delta = j?.choices?.[0]?.delta?.content ?? j?.choices?.[0]?.message?.content ?? "";
-              if (delta) acc += delta;
-            } catch {}
-          }
-        }
-      } else {
-        const j = await resp.json().catch(() => null);
-        acc = j?.choices?.[0]?.message?.content || j?.content || JSON.stringify(j);
-      }
-
-      // Try robust extraction first, then fallback
-      let parsed = extractJSON(acc);
-      if (!parsed) {
-        throw new Error("Resposta da IA não é JSON válido: " + acc.slice(0, 200));
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.analysis) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
       }
 
       setAnalysis((prev) => ({
         ...prev,
-        [comp.id]: { ...parsed, analyzed_at: new Date().toISOString() },
+        [comp.id]: { ...data.analysis, analyzed_at: new Date().toISOString() },
       }));
       toast.success(`Análise de @${comp.handle} concluída!`);
     } catch (e) {
@@ -466,7 +300,7 @@ function EmptyState({ onAdd }) {
   );
 }
 
-function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
+function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove, igSessionId, onNeedLogin }) {
   const [expanded, setExpanded] = useState(true);
   const [showInstagramMedia, setShowInstagramMedia] = useState(false);
   const [instagramMedia, setInstagramMedia] = useState([]);
@@ -495,6 +329,7 @@ function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
         body: JSON.stringify({
           username: competitor.handle,
           limit: 25,
+          ...(igSessionId ? { session_id: igSessionId } : {}),
         }),
       });
 
@@ -512,7 +347,9 @@ function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
         toast.info("Nenhum post encontrado ou perfil privado");
       }
     } catch (e) {
-      toast.error("Erro ao buscar mídia: " + (e?.message || "falha"));
+      const msg = String(e?.message || "falha");
+      toast.error("Erro ao buscar mídia: " + msg);
+      if (/não conectado|sess[ãa]o/i.test(msg)) onNeedLogin?.();
     } finally {
       setLoadingMedia(false);
     }

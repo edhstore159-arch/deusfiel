@@ -5,7 +5,7 @@ const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const appId = Deno.env.get("INSTAGRAM_APP_ID")!;
 const appSecret = Deno.env.get("INSTAGRAM_APP_SECRET")!;
-const redirectUri = Deno.env.get("INSTAGRAM_REDIRECT_URI") || `${new URL(supabaseUrl).origin}/auth/callback`;
+const redirectUri = Deno.env.get("INSTAGRAM_REDIRECT_URI") || `${supabaseUrl}/functions/v1/instagram-oauth-callback`;
 
 if (!appId || !appSecret) {
   throw new Error("INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET must be set in Supabase secrets");

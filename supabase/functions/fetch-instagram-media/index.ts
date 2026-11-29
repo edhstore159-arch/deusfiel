@@ -11,6 +11,8 @@ interface InstagramMedia {
   id: string;
   media_type: "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
   media_url: string;
+  like_count?: number;
+  comments_count?: number;
   thumbnail_url?: string;
   permalink: string;
   caption?: string;
@@ -18,9 +20,10 @@ interface InstagramMedia {
   children?: { data: InstagramMedia[] };
 }
 
-async function getUserToken(authHeader: string): Promise<string | null> {
+async function getUserAccount(
+  authHeader: string
+): Promise<{ token: string; igUserId: string | null } | null> {
   try {
-    // Create Supabase client with user's auth
     const supabaseRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: {
         Authorization: authHeader,
@@ -30,9 +33,8 @@ async function getUserToken(authHeader: string): Promise<string | null> {
     const userData = await supabaseRes.json();
     if (!userData.id) return null;
 
-    // Query instagram_accounts for this user
     const accountsRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/instagram_accounts?user_id=eq.${userData.id}&select=access_token`,
+      `${SUPABASE_URL}/rest/v1/instagram_accounts?user_id=eq.${userData.id}&select=access_token,ig_user_id`,
       {
         headers: {
           Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
@@ -42,12 +44,94 @@ async function getUserToken(authHeader: string): Promise<string | null> {
     );
     const accounts = await accountsRes.json();
     if (accounts?.length > 0 && accounts[0].access_token) {
-      return accounts[0].access_token;
+      return {
+        token: accounts[0].access_token,
+        igUserId: accounts[0].ig_user_id || null,
+      };
     }
     return null;
   } catch {
     return null;
   }
+}
+
+function mapSessionNode(node: any): InstagramMedia {
+  const isVideo = node.__typename === "GraphVideo" || node.is_video;
+  const isCarousel = node.__typename === "GraphSidecar";
+  const permalink = node.shortcode ? `https://www.instagram.com/p/${node.shortcode}/` : "";
+  const timestamp = node.taken_at_timestamp
+    ? new Date(node.taken_at_timestamp * 1000).toISOString()
+    : new Date().toISOString();
+
+  return {
+    id: node.id,
+    media_type: isCarousel ? "CAROUSEL_ALBUM" : isVideo ? "VIDEO" : "IMAGE",
+    media_url: node.display_url || node.thumbnail_src || "",
+    thumbnail_url: node.thumbnail_src || node.display_url || "",
+    permalink,
+    caption: node.edge_media_to_caption?.edges?.[0]?.node?.text,
+    timestamp,
+    like_count: node.edge_liked_by?.count ?? node.edge_media_preview_like?.count,
+    comments_count: node.edge_media_to_comment?.count,
+    children: isCarousel
+      ? (node.edge_sidecar_to_children?.edges || []).map(({ node: child }: any) => ({
+          id: child.id,
+          media_type: child.is_video ? "VIDEO" : "IMAGE",
+          media_url: child.display_url || child.thumbnail_src || "",
+          thumbnail_url: child.thumbnail_src || child.display_url || "",
+          permalink: child.shortcode
+            ? `https://www.instagram.com/p/${child.shortcode}/`
+            : permalink,
+          timestamp,
+        }))
+      : undefined,
+  };
+}
+
+// "Modo fácil": usa o cookie sessionid do próprio usuário (sem criar app Meta).
+async function fetchViaSession(username: string, sessionId: string) {
+  const headers = {
+    "x-ig-app-id": "936619743392459",
+    "User-Agent":
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    Accept: "*/*",
+    "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+    Referer: "https://www.instagram.com/",
+    Cookie: `sessionid=${sessionId.trim()};`,
+  };
+
+  const endpoints = [
+    `https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+    `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+  ];
+
+  let lastError = "Não foi possível consultar o Instagram.";
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, { headers });
+      const text = await res.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(text);
+      } catch {}
+
+      if (data?.data?.user) {
+        return { user: data.data.user, error: null };
+      }
+      if (data?.message) {
+        lastError = String(data.message);
+      } else if (res.status === 401 || res.status === 403 || /login/i.test(text.slice(0, 800))) {
+        lastError = "Sessão do Instagram inválida ou expirada. Copie um novo sessionid.";
+      } else if (res.status === 404) {
+        lastError = `Perfil @${username} não encontrado.`;
+      } else {
+        lastError = `Instagram respondeu ${res.status}.`;
+      }
+    } catch (e) {
+      lastError = String(e);
+    }
+  }
+  return { user: null, error: lastError };
 }
 
 Deno.serve(async (req: Request) => {
@@ -63,7 +147,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => ({}));
-    const { username, access_token, limit = 25 } = body;
+    const { username, access_token, session_id, limit = 25 } = body;
 
     if (!username) {
       return new Response(JSON.stringify({ error: "username obrigatório" }), {
@@ -72,72 +156,123 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // If no access_token provided, try to get from user's connected account in Supabase
+    const cleanUsername = String(username).replace(/^@/, "").trim();
+    const sessionId = typeof session_id === "string" ? session_id.trim() : "";
+    const maxItems = Number(limit) || 25;
+
+    // Modo fácil: sessionid do Instagram colado pelo usuário (sem app Meta).
+    if (!access_token && sessionId) {
+      const { user, error } = await fetchViaSession(cleanUsername, sessionId);
+      if (!user) {
+        return new Response(JSON.stringify({
+          error: "Sessão do Instagram inválida",
+          message: error,
+          hint: "Abra o Instagram no navegador, copie o cookie 'sessionid' e cole novamente.",
+        }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const media = (user.edge_owner_to_timeline_media?.edges || [])
+        .slice(0, maxItems)
+        .map(({ node }: any) => mapSessionNode(node));
+
+      return new Response(JSON.stringify({
+        success: true,
+        source: "session",
+        username: user.username,
+        account_type: user.is_business_account ? "BUSINESS" : null,
+        media_count: user.edge_owner_to_timeline_media?.count,
+        media,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     let token = access_token;
+    let igUserId: string | null = null;
 
     if (!token) {
-      token = await getUserToken(authHeader);
+      const account = await getUserAccount(authHeader);
+      token = account?.token ?? null;
+      igUserId = account?.igUserId ?? null;
     }
 
     if (!token) {
       return new Response(JSON.stringify({
         error: "Instagram não conectado",
-        message: "Você precisa conectar sua conta Instagram primeiro para baixar posts de concorrentes.",
+        message: "Conecte o Instagram no modo fácil (cookie sessionid) para baixar posts de concorrentes.",
         steps: [
-          "1. Vá na página 'Criativos' no menu lateral",
-          "2. Clique em 'Conectar Instagram'",
-          "3. Autorize o acesso no Facebook/Instagram",
-          "4. Volte aqui e tente novamente"
+          "1. Clique em 'Login fácil do Instagram' nesta página",
+          "2. Abra instagram.com logado no navegador",
+          "3. DevTools → Application → Cookies → copie o valor de 'sessionid'",
+          "4. Cole no campo e salve — não precisa criar app Meta"
         ],
-        hint: "Ou forneça access_token manualmente na requisição (para testes)"
+        hint: "Alternativa oficial: conectar via OAuth na página Criativos."
       }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    // Step 1: Get Instagram Business Account ID from username
-    // For competitor analysis, we need to search for the user
-    const userResponse = await fetch(
-      `${GRAPH_API_BASE}/${username}?fields=id,username,account_type,media_count&access_token=${token}`
-    );
+    if (!igUserId) {
+      const meRes = await fetch(`${GRAPH_API_BASE}/me?fields=id&access_token=${token}`);
+      const meData = await meRes.json();
+      igUserId = meData.id || null;
+    }
 
-    const userData = await userResponse.json();
-    if (!userData.id) {
+    if (!igUserId) {
       return new Response(JSON.stringify({
-        error: "Usuário não encontrado ou token inválido",
-        details: userData
+        error: "Token do Instagram inválido",
+        message: "Reconecte sua conta Instagram na página 'Criativos'.",
+      }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const discoveryUrl = new URL(`${GRAPH_API_BASE}/${igUserId}`);
+    discoveryUrl.searchParams.set(
+      "fields",
+      `business_discovery.username(${cleanUsername}){id,username,media_count,media{id,media_type,media_url,thumbnail_url,permalink,caption,timestamp,like_count,comments_count,children{id,media_type,media_url,thumbnail_url}}}`
+    );
+    discoveryUrl.searchParams.set("access_token", token);
+
+    const discoveryRes = await fetch(discoveryUrl.toString());
+    const discoveryData = await discoveryRes.json();
+
+    if (discoveryData.error) {
+      return new Response(JSON.stringify({
+        error: "Erro ao buscar mídia do Instagram",
+        details: discoveryData.error,
+      }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const discovery = discoveryData.business_discovery;
+
+    if (!discovery) {
+      return new Response(JSON.stringify({
+        error: "Perfil não encontrado",
+        message: `@${cleanUsername} não existe ou não é uma conta pública/profissional do Instagram.`,
       }), {
         status: 404,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const igUserId = userData.id;
+    const mediaItems = (discovery.media?.data || []).slice(0, Number(limit) || 25);
 
-    // Step 2: Fetch media
-    const mediaResponse = await fetch(
-      `${GRAPH_API_BASE}/${igUserId}/media?fields=id,media_type,media_url,thumbnail_url,permalink,caption,timestamp,children{id,media_type,media_url,thumbnail_url}&limit=${limit}&access_token=${token}`
-    );
-
-    const mediaData = await mediaResponse.json();
-
-    if (mediaData.error) {
-      return new Response(JSON.stringify({
-        error: "Erro ao buscar mídia do Instagram",
-        details: mediaData.error
-      }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Process media items
-    const processedMedia: InstagramMedia[] = (mediaData.data || []).map((item: any) => ({
+    const processedMedia: InstagramMedia[] = mediaItems.map((item: any) => ({
       id: item.id,
       media_type: item.media_type,
       media_url: item.media_url,
       thumbnail_url: item.thumbnail_url,
+      like_count: item.like_count,
+      comments_count: item.comments_count,
       permalink: item.permalink,
       caption: item.caption,
       timestamp: item.timestamp,
@@ -154,9 +289,9 @@ Deno.serve(async (req: Request) => {
 
     return new Response(JSON.stringify({
       success: true,
-      username: userData.username,
-      account_type: userData.account_type,
-      media_count: userData.media_count,
+      username: discovery.username,
+      account_type: discovery.account_type ?? null,
+      media_count: discovery.media_count,
       media: processedMedia,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
