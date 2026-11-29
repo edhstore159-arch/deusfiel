@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, Component } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, Component } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { API, HAS_BACKEND } from "@/kenia/lib/api";
 import { Card } from "@/kenia/components/ui/card";
@@ -552,24 +552,30 @@ function LegalTraining() {
   }, []);
 
   useEffect(() => {
-    if (activeSection === "conversas") loadWaConversations();
-    if (activeSection === "relatorios") loadJudgeReports();
-  }, [activeSection, loadWaConversations, loadJudgeReports]);
+    // Load once on mount, not on every tab switch
+    loadWaConversations();
+    loadJudgeReports();
+  }, [loadWaConversations, loadJudgeReports]);
 
   useEffect(() => {
     waMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [waMessages]);
 
-  // Auto-refresh mensagens a cada 5 segundos quando uma conversa está selecionada
+  // Auto-refresh mensagens a cada 30 segundos (evita desconexão do WhatsApp) e apenas quando janela focada
   useEffect(() => {
     if (activeSection !== "conversas" || !waSelectedId) {
       if (waRefreshInterval.current) { clearInterval(waRefreshInterval.current); waRefreshInterval.current = null; }
       return;
     }
-    waRefreshInterval.current = setInterval(() => {
-      loadWaMessages(waSelectedId, true);
-    }, 5000);
-    return () => { if (waRefreshInterval.current) clearInterval(waRefreshInterval.current); };
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        loadWaMessages(waSelectedId, true);
+      }
+    };
+    waRefreshInterval.current = setInterval(refresh, 30000);
+    // Also refresh on visibility change
+    document.addEventListener("visibilitychange", refresh);
+    return () => { if (waRefreshInterval.current) clearInterval(waRefreshInterval.current); document.removeEventListener("visibilitychange", refresh); };
   }, [activeSection, waSelectedId, loadWaConversations]);
 
   async function sendWaMessage(text) {
@@ -862,84 +868,8 @@ function LegalTraining() {
         await autoRespond(session, autoContent);
       }
 
-      // --- PIPELINE AUTOMÁTICO (em background, não bloqueia o usuário) ---
-      // Roda auto_train_loop + simulação em paralelo enquanto o usuário já pode interagir
-      const previousLoopPrompt = loadEvolvedLegalPrompt(mode);
-      const autoLoopPrompt = previousLoopPrompt && previousLoopPrompt.trim().length > 50
-        ? previousLoopPrompt
-        : `Você é um profissional jurídico ${mode === "lawyer" ? "advogado" : "juiz"} experiente. Responda de forma clara, fundamentada e persuasiva, aplicando estratégias de atendimento ao cliente.`;
-
-      // Rodar auto_train_loop (1 iteração) e simulate_whatsapp em PARALELO
-      setAutoLoopTraining(true);
-      setAutoLoopProgress({ iteration: 0, maxIterations: 1, score: 0, status: "Rodando pipeline..." });
-      setSimulating(true);
-
-      const sampleMessages = {
-        penal: "Oi, fui acusado de algo que não fiz. Preciso de ajuda urgente!",
-        civel: "Olá, tenho um problema jurídico e preciso de orientação.",
-        trabalhista: "Fui demitido sem justa causa e não sei o que fazer.",
-        familia: "Preciso de ajuda com um assunto familiar urgente.",
-        previdenciario: "Meu benefício do INSS foi negado. O que posso fazer?",
-        tributario: "Recebi uma cobrança de imposto que acho indevida.",
-        administrativo: "Fui penalizado por um órgão público e quero recorrer.",
-        constitucional: "Meus direitos constitucionais estão sendo violados.",
-        consumidor: "Comprei um produto defeituoso e a loja se recusa a trocar.",
-        ambiental: "Estou sofrendo com poluição vizinha ao meu imóvel.",
-      };
-      const autoClientMsg = sampleMessages[area] || "Olá, preciso de orientação jurídica. " + (data.case_data?.description?.slice(0, 150) || "Tenho um caso para analisar.");
-
-      // Ambos rodando em paralelo — o usuário já pode interagir
-      const loopPromise = supabase.functions.invoke("training-ai", {
-        body: {
-          action: "auto_train_loop",
-          current_prompt: autoLoopPrompt,
-          mode,
-          area,
-          target_improvement: 20,
-          max_iterations: 1,
-          areas: [area],
-        },
-      }).then((loopRes) => {
-        if (!loopRes.error && loopRes.data) {
-          if (loopRes.data.final_prompt && loopRes.data.final_prompt !== autoLoopPrompt) {
-            saveEvolvedLegalPrompt(mode, loopRes.data.final_prompt);
-          }
-          setAutoLoopResults(loopRes.data);
-          const finalScore = loopRes.data.final_score || 0;
-          const totalImprovement = loopRes.data.total_improvement || 0;
-          setAutoLoopProgress({
-            iteration: loopRes.data.iterations?.length || 0,
-            maxIterations: loopRes.data.iterations?.length || 1,
-            score: finalScore,
-            status: loopRes.data.reached_target ? `Meta atingida! +${totalImprovement}%` : `Melhoria: +${totalImprovement}%`,
-          });
-        }
-        setAutoLoopTraining(false);
-        return loopRes;
-      }).catch((e) => { console.error("Auto loop error:", e); setAutoLoopTraining(false); return null; });
-
-      const simPromise = supabase.functions.invoke("training-ai", {
-        body: {
-          action: "simulate_whatsapp",
-          mode,
-          area,
-          client_message: autoClientMsg,
-          client_name: "Cliente Automático",
-          custom_prompt: autoLoopPrompt,
-        },
-      }).then((simRes) => {
-        if (!simRes.error && simRes.data) {
-          setSimulationData(simRes.data);
-          setSimulationMessage(autoClientMsg);
-        }
-        setSimulating(false);
-        return simRes;
-      }).catch((e) => { console.error("Auto simulation error:", e); setSimulating(false); return null; });
-
-      // Ambos rodando em paralelo — não await, o usuário já pode usar o treinamento
-      Promise.allSettled([loopPromise, simPromise]).then(() => {
-        toast.success("Pipeline de treinamento concluído!");
-      });
+      // Pipeline automático REMOVIDO do startTraining para melhorar performance.
+      // Use os botões "Iniciar Loop" e "Rodar Simulação Automática" na configuração mobile/desktop quando quiser.
     } catch (e) {
       toast.error("Erro: " + (e?.message || e));
     } finally {
@@ -1684,10 +1614,10 @@ function LegalTraining() {
   const lawyerRate = lawyerStats.total > 0 ? Math.round((lawyerStats.passed / lawyerStats.total) * 100) : 0;
   const judgeRate = judgeStats.total > 0 ? Math.round((judgeStats.passed / judgeStats.total) * 100) : 0;
 
-  const filteredCases = realCases.filter((c) => c.area === area && c.difficulty === difficulty);
+  const filteredCases = useMemo(() => realCases.filter((c) => c.area === area && c.difficulty === difficulty), [realCases, area, difficulty]);
 
   return (
-    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100dvh-4rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4 min-h-0 pb-safe">
+    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100dvh-env(safe-area-inset-top)-3.5rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4 min-h-0 pb-safe">
       <Tabs value={activeSection} onValueChange={setActiveSection} className="h-full flex flex-col min-h-0">
         <div className="flex items-center justify-between shrink-0">
           <TabsList>
@@ -2760,8 +2690,8 @@ function LegalTraining() {
             <TabsTrigger value="config"><BookOpen className="w-3 h-3 mr-1" /> Config</TabsTrigger>
             <TabsTrigger value="chat" disabled={!currentSession}><MessageSquare className="w-3 h-3 mr-1" /> Responder</TabsTrigger>
           </TabsList>
-          <TabsContent value="config" className="flex-1 min-h-0 mt-2 flex flex-col">
-            <ScrollArea className="flex-1 p-3">
+          <TabsContent value="config" className="flex-1 min-h-0 mt-2 flex flex-col overflow-hidden">
+            <ScrollArea className="flex-1 min-h-0 p-3">
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2">
                   <button onClick={() => setMode("lawyer")} className={`p-2 rounded-lg border text-left ${mode === "lawyer" ? "border-gold-300 bg-gold-50" : "border-nude-200"}`}>
@@ -3025,8 +2955,8 @@ function LegalTraining() {
               </div>
             </ScrollArea>
           </TabsContent>
-          <TabsContent value="chat" className="flex-1 min-h-0 mt-2 flex flex-col">
-            <ScrollArea className="flex-1 p-3">
+          <TabsContent value="chat" className="flex-1 min-h-0 mt-2 flex flex-col overflow-hidden">
+            <ScrollArea className="flex-1 min-h-0 p-3">
                 <div className="space-y-3">
                   {currentSession?.messages.map((m, i) => {
                     const isLawyerRef = m.role === "assistant" && m.content?.startsWith("📋 **ARGUMENTAÇÃO DO ADVOGADO");
@@ -3256,19 +3186,24 @@ function LegalTraining() {
         <div className="h-full max-lg:hidden grid grid-cols-[220px_1fr_240px] gap-3 overflow-hidden">
           {/* Col 1: Conversations list */}
           <div className="flex flex-col border border-border rounded-xl bg-card overflow-hidden">
-            <div className="p-2.5 border-b border-border">
+            <div className="p-2.5 border-b border-border flex items-center justify-between">
               <h2 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                 Conversas ({waConversations.length})
               </h2>
-              {waDataSource === "none" && (
-                <span className="text-[9px] text-muted-foreground font-medium">Sem dados reais</span>
-              )}
-              {waDataSource === "supabase" && (
-                <span className="text-[9px] text-green-600 font-medium">Conversas Reais</span>
-              )}
-              {waDataSource === "backend" && (
-                <span className="text-[9px] text-green-600 font-medium">WhatsApp Real</span>
-              )}
+              <div className="flex items-center gap-2">
+                {waDataSource === "none" && (
+                  <span className="text-[9px] text-muted-foreground font-medium">Sem dados reais</span>
+                )}
+                {waDataSource === "supabase" && (
+                  <span className="text-[9px] text-green-600 font-medium">Conversas Reais</span>
+                )}
+                {waDataSource === "backend" && (
+                  <span className="text-[9px] text-green-600 font-medium">WhatsApp Real</span>
+                )}
+                <Button variant="ghost" size="sm" onClick={loadWaConversations} disabled={waLoading} className="h-6 px-2" title="Atualizar conversas">
+                  <RefreshCw className={`w-3 h-3 ${waLoading ? "animate-spin" : ""}`} />
+                </Button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto">
               {waLoading ? (
