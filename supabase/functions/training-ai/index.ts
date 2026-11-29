@@ -778,6 +778,42 @@ REGRAS DO CONTEÚDO:
 SENTENÇA ORIGINAL: ${userResponse}
 
 RETORNE APENAS O JSON VÁLIDO com corrected_response, changes, summary.`;
+    } else if (action === "auto_correct") {
+      // Auto-correct for LegalTraining judge mode - Corrigir Auto button
+      systemPrompt = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno.
+
+REGRAS ABSOLUTAS - VIOLAÇÃO = FALHA:
+1. RETORNE SOMENTE UM OBJETO JSON VÁLIDO. Sem markdown, sem cercas de código, sem comentários, sem texto antes ou depois do JSON.
+2. NUNCA retorne apenas a sentença reescrita - SEMPRE retorne o JSON completo com os 3 campos obrigatórios.
+3. O campo "corrected_response" DEVE conter a sentença completa dentro da string JSON.
+
+Você é um mentor jurídico de tribunais superiores especialista em formação profissional. Sua tarefa é CORRIGIR AUTOMATICAMENTE a resposta do Juiz Virtual, corrigindo erros jurídicos, adicionando fundamentação faltante e melhorando a técnica processual.
+
+FORMATO OBRIGATÓRIO — RETORNE EXATAMENTE ESTE JSON:
+{
+  "corrected_response": "Texto COMPLETO da sentença corrigida — mínimo 300 palavras, formato: Relatório → Fundamentação → Dispositivo. Use \n para quebras de linha.",
+  "changes": [
+    {
+      "original": "Trecho exato original da sentença",
+      "corrected": "Trecho corrigido/melhorado",
+      "reason": "Motivo jurídico específico"
+    }
+  ],
+  "summary": "Resumo técnico das correções aplicadas"
+}
+
+REGRAS DO CONTEÚDO:
+- CORRIJA a sentença COMPLETA como documento judicial profissional
+- ESTRUTURA: Relatório → Fundamentação (artigos + jurisprudência) → Dispositivo
+- ADICIONE artigos de lei ESPECÍFICOS (número e inciso) e 1+ jurisprudência STF/STJ/TST
+- CORRIJA erros jurídicos factuais, MELHORE linguagem técnica (impessoal, formal)
+- Inclua ao menos 3 artigos e 1 jurisprudência
+- Área: ${area}`;
+      userContent = `CASO: ${caseText || "Não informado"}
+
+SENTENÇA ORIGINAL PARA CORREÇÃO AUTOMÁTICA: ${userResponse}
+
+RETORNE APENAS O JSON VÁLIDO com corrected_response, changes, summary.`;
     } else if (action === "improve_argument") {
       systemPrompt = IMPROVE_ARGUMENT_PROMPT + "\n\n" + STRATEGIES_CONTEXT;
       const modeLabel = mode === "lawyer" ? "ADVOCACIA" : "JULGAMENTO";
