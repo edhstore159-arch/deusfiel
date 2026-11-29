@@ -1687,7 +1687,7 @@ function LegalTraining() {
   const filteredCases = realCases.filter((c) => c.area === area && c.difficulty === difficulty);
 
   return (
-    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100vh-4rem)] h-[calc(100dvh-4rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4 min-h-0 pb-safe">
+    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100dvh-4rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4 min-h-0 pb-safe">
       <Tabs value={activeSection} onValueChange={setActiveSection} className="h-full flex flex-col min-h-0">
         <div className="flex items-center justify-between shrink-0">
           <TabsList>
@@ -2760,8 +2760,8 @@ function LegalTraining() {
             <TabsTrigger value="config"><BookOpen className="w-3 h-3 mr-1" /> Config</TabsTrigger>
             <TabsTrigger value="chat" disabled={!currentSession}><MessageSquare className="w-3 h-3 mr-1" /> Responder</TabsTrigger>
           </TabsList>
-          <TabsContent value="config" className="flex-1 min-h-0 mt-2">
-            <ScrollArea className="h-full p-3 pb-20">
+          <TabsContent value="config" className="flex-1 min-h-0 mt-2 flex flex-col">
+            <ScrollArea className="flex-1 p-3">
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2">
                   <button onClick={() => setMode("lawyer")} className={`p-2 rounded-lg border text-left ${mode === "lawyer" ? "border-gold-300 bg-gold-50" : "border-nude-200"}`}>
@@ -3025,9 +3025,8 @@ function LegalTraining() {
               </div>
             </ScrollArea>
           </TabsContent>
-          <TabsContent value="chat" className="flex-1 min-h-0 mt-2">
-            <div className="h-full flex flex-col min-h-0">
-              <ScrollArea className="flex-1 p-3 pb-20">
+          <TabsContent value="chat" className="flex-1 min-h-0 mt-2 flex flex-col">
+            <ScrollArea className="flex-1 p-3">
                 <div className="space-y-3">
                   {currentSession?.messages.map((m, i) => {
                     const isLawyerRef = m.role === "assistant" && m.content?.startsWith("📋 **ARGUMENTAÇÃO DO ADVOGADO");
@@ -3241,14 +3240,13 @@ function LegalTraining() {
                   <div ref={chatEndRef} />
                 </div>
               </ScrollArea>
-              <div className="p-3 border-t flex gap-2">
+              <div className="p-3 border-t flex gap-2 shrink-0">
                 <Input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={currentSession?.mode === "secretary" ? "Digite sua resposta como secretária..." : "Sua resposta..."} disabled={sending || !currentSession} className="flex-1" />
                 <Button size="sm" onClick={sendResponse} disabled={sending || !input.trim() || !currentSession}>
                   <Send className="w-3 h-3" />
                 </Button>
               </div>
-            </div>
-          </TabsContent>
+            </TabsContent>
         </Tabs>
       </div>
       </div>
