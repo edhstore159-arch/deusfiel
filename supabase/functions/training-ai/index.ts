@@ -692,44 +692,38 @@ Mínimo 300 palavras na versão corrigida.`;
       // Simpler action for JuizVirtual - just case text and response
       systemPrompt = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno.
 
+REGRAS ABSOLUTAS - VIOLAÇÃO = FALHA:
+1. RETORNE SOMENTE UM OBJETO JSON VÁLIDO. Sem markdown, sem cercas de código, sem comentários, sem texto antes ou depois do JSON.
+2. NUNCA retorne apenas a sentença reescrita - SEMPRE retorne o JSON completo com os 3 campos obrigatórios.
+3. O campo "corrected_response" DEVE conter a sentença completa dentro da string JSON.
+
 Você é um mentor jurídico de tribunais superiores especialista em formação profissional. Sua tarefa é REESCREVER a resposta do Juiz Virtual, transformando uma sentença/parecer em uma versão de NÍVEL PROFISSIONAL ALTO (como seria escrita por um magistrado brasileiro experiente).
 
-FORMATO — SEMPRE retorne JSON válido:
+FORMATO OBRIGATÓRIO — RETORNE EXATAMENTE ESTE JSON:
 {
-  "corrected_response": "Texto COMPLETO da sentença reescrita e melhorada — mínimo 300 palavras, formato profissional de sentença judicial: Relatório → Fundamentação → Dispositivo",
+  "corrected_response": "Texto COMPLETO da sentença reescrita — mínimo 300 palavras, formato: Relatório → Fundamentação → Dispositivo. Use \\n para quebras de linha.",
   "changes": [
     {
       "original": "Trecho exato original da sentença",
-      "corrected": "Trecho corrigido/melhorado com explicação",
-      "reason": "Motivo jurídico específico da alteração"
+      "corrected": "Trecho corrigido/melhorado",
+      "reason": "Motivo jurídico específico"
     }
   ],
-  "summary": "Resumo técnico das principais melhorias aplicadas"
+  "summary": "Resumo técnico das melhorias"
 }
 
-REGRAS OBRIGATÓRIAS:
+REGRAS DO CONTEÚDO:
 - REESCREVA a sentença COMPLETA como documento judicial profissional
-- ESTRUTURA OBRIGATÓRIA: Relatório → Fundamentação (com artigos e jurisprudência) → Dispositivo
-- ADICIONE fundamentação legal ESPECÍFICA que estava faltando (artigos com número e inciso)
-- ADICIONE jurisprudência relevante de tribunais superiores (STF, STJ, TST, TJ)
-- CORRIJA erros jurídicos quando houver — explique por que está errado
-- MELHORE a linguagem técnica — use terminologia jurídica precisa (impessoal, formal)
-- O resultado deve ser uma sentença PRONTA para publicação
-- NÃO apenas dê dicas — REESCREVA o texto integralmente como sentença profissional
-- Inclua ao menos 3 artigos de lei e 1 jurisprudência na versão corrigida
-- Área do direito: ${area}`;
-      userContent = `CASO SUBMETIDO AO JUIZ VIRTUAL:
-${caseText || "Não informado"}
+- ESTRUTURA: Relatório → Fundamentação (artigos + jurisprudência) → Dispositivo
+- ADICIONE artigos de lei ESPECÍFICOS (número e inciso) e 1+ jurisprudência STF/STJ/TST
+- CORRIJA erros jurídicos, MELHORE linguagem técnica (impessoal, formal)
+- Inclua ao menos 3 artigos e 1 jurisprudência
+- Área: ${area}`;
+      userContent = `CASO: ${caseText || "Não informado"}
 
-SENTENÇA/PARECER ORIGINAL DO JUIZ VIRTUAL:
-${userResponse}
+SENTENÇA ORIGINAL: ${userResponse}
 
-REESCREVA a sentença como documento judicial profissional completo, com:
-1. RELATÓRIO - síntese dos fatos e pedido
-2. FUNDAMENTAÇÃO - artigos de lei, jurisprudência, análise jurídica
-3. DISPOSITIVO - conclusão e julgamento do mérito
-
-Mínimo 400 palavras. Use linguagem impessoal, formal e técnica.`;
+RETORNE APENAS O JSON VÁLIDO com corrected_response, changes, summary.`;
     } else if (action === "improve_argument") {
       systemPrompt = IMPROVE_ARGUMENT_PROMPT + "\n\n" + STRATEGIES_CONTEXT;
       const modeLabel = mode === "lawyer" ? "ADVOCACIA" : "JULGAMENTO";
@@ -1730,8 +1724,8 @@ Seja breve e direta.`;
     } else {
       aiResult = await aiChat({
         messages,
-        temperature: action === "evaluate_and_correct" ? 0.5 : 0.8,
-        maxTokens: action === "generate_case" ? 2000 : 4000,
+        temperature: action === "improve_judge_sentence" ? 0.2 : action === "evaluate_and_correct" ? 0.5 : 0.8,
+        maxTokens: action === "generate_case" ? 2000 : action === "improve_judge_sentence" ? 5000 : 4000,
         preferFastProvider: true,
       });
 
@@ -1762,14 +1756,43 @@ Seja breve e direta.`;
     if (!parsed && rawText.length > 100) {
       console.warn("[training-ai] Primeira tentativa de parse falhou, tentando com provider diferente...");
       const retryResult = await aiChat({
-        messages: [...messages, { role: "user", content: "IMPORTANTE: Responda APENAS em JSON válido, sem texto adicional." }],
-        temperature: 0.2,
-        maxTokens: 4000,
+        messages: [...messages, { role: "user", content: action === "improve_judge_sentence"
+          ? "ERRO CRÍTICO: Você retornou texto solto em vez de JSON. Responda AGORA APENAS com o JSON válido completo: {\"corrected_response\":\"...\",\"changes\":[],\"summary\":\"...\"}. NENHUM texto fora do JSON."
+          : "IMPORTANTE: Responda APENAS em JSON válido, sem texto adicional." }],
+        temperature: action === "improve_judge_sentence" ? 0.1 : 0.2,
+        maxTokens: 5000,
       });
       if (retryResult.ok) {
         const retryText = retryResult.data?.choices?.[0]?.message?.content || "";
         parsed = parseJsonResponse(retryText);
         if (parsed) console.log("[training-ai] Parse OK no retry");
+      }
+    }
+
+    // Second retry specifically for improve_judge_sentence with even stricter prompt
+    if (!parsed && action === "improve_judge_sentence" && rawText.length > 100) {
+      console.warn("[training-ai] Segunda tentativa de parse para improve_judge_sentence...");
+      const retry2Result = await aiChat({
+        messages: [
+          { role: "system", content: `RETORNE SOMENTE JSON VÁLIDO. FORMATO EXATO:
+{
+  "corrected_response": "SENTENÇA COMPLETA AQUI COM \\n PARA QUEBRAS",
+  "changes": [{"original":"...","corrected":"...","reason":"..."}],
+  "summary": "RESUMO"
+}
+NÃO ESCREVA A SENTENÇA FORA DO JSON.` },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0.05,
+        maxTokens: 5000,
+      });
+      if (retry2Result.ok) {
+        const retry2Text = retry2Result.data?.choices?.[0]?.message?.content || "";
+        parsed = parseJsonResponse(retry2Text);
+        if (parsed) {
+          console.log("[training-ai] Parse OK na segunda tentativa");
+          aiResult = retry2Result;
+        }
       }
     }
 
