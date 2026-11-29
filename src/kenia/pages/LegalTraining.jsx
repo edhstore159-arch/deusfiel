@@ -11,7 +11,8 @@ import {
   Send, Loader2, GraduationCap, Scale, MessageSquare,
   Trophy, Target, BookOpen, RefreshCw, ChevronDown, ChevronUp, Star,
   Sparkles, Lightbulb, CheckCircle2, ArrowRight, Phone, Users,
-  Copy, Printer, FileDown, Zap, Edit3, Wand2, Brain, Gavel
+  Copy, Printer, FileDown, Zap, Edit3, Wand2, Brain, Gavel,
+  StickyNote, Plus, Trash2, Palette, Minimize2, Maximize2
 } from "lucide-react";
 import { toast } from "sonner";
 import { CHAT_DEFAULT_PROMPT, loadChatConfig, saveChatConfig } from "@/kenia/storage/chatSecretary";
@@ -362,6 +363,74 @@ function LegalTraining() {
     { id: "pos_duvida_juridica", name: "Após Dúvida Jurídica", desc: "Converter orientação em agendamento", color: "#059669" },
     { id: "saudacao", name: "Saudação", desc: "Abertura e acolhimento", color: "#10b981" },
   ];
+
+  // --- COLORED NOTES (Agenda IA) ---
+  const NOTE_COLORS = [
+    { id: "yellow", name: "Amarelo", bg: "#fef08a", border: "#fde047", text: "#713f12" },
+    { id: "orange", name: "Laranja", bg: "#ffedd5", border: "#fdba74", text: "#7c2d12" },
+    { id: "red", name: "Vermelho", bg: "#fef2f2", border: "#fca5a5", text: "#7f1d1d" },
+    { id: "pink", name: "Rosa", bg: "#fdf2f8", border: "#fbcfe8", text: "#831843" },
+    { id: "purple", name: "Roxo", bg: "#faf5ff", border: "#d8b4fe", text: "#581c87" },
+    { id: "blue", name: "Azul", bg: "#eff6ff", border: "#93c5fd", text: "#1e3a8a" },
+    { id: "green", name: "Verde", bg: "#f0fdf4", border: "#86efac", text: "#14532d" },
+    { id: "teal", name: "Turquesa", bg: "#f0fdfa", border: "#5eead4", text: "#134e4a" },
+    { id: "gray", name: "Cinza", bg: "#f5f5f4", border: "#d6d3d1", text: "#292524" },
+  ];
+
+  const NOTES_STORAGE_KEY = "legal-training:notes";
+  const [notes, setNotes] = useState(() => {
+    try {
+      const raw = localStorage.getItem(NOTES_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch { return []; }
+  });
+  const [showNotesPanel, setShowNotesPanel] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editNoteContent, setEditNoteContent] = useState("");
+  const [editNoteColor, setEditNoteColor] = useState("yellow");
+  const [notesPanelCollapsed, setNotesPanelCollapsed] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes)); } catch {}
+  }, [notes]);
+
+  const addNote = () => {
+    const newNote = {
+      id: Date.now().toString(),
+      content: "",
+      color: "yellow",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setNotes((prev) => [newNote, ...prev]);
+    setEditingNoteId(newNote.id);
+    setEditNoteContent("");
+    setEditNoteColor("yellow");
+  };
+
+  const updateNote = (id, content, color) => {
+    setNotes((prev) => prev.map((n) =>
+      n.id === id ? { ...n, content, color, updatedAt: new Date().toISOString() } : n
+    ));
+    setEditingNoteId(null);
+  };
+
+  const deleteNote = (id) => {
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    if (editingNoteId === id) setEditingNoteId(null);
+  };
+
+  const startEditNote = (note) => {
+    setEditingNoteId(note.id);
+    setEditNoteContent(note.content);
+    setEditNoteColor(note.color);
+  };
+
+  const cancelEditNote = () => {
+    setEditingNoteId(null);
+    setEditNoteContent("");
+    setEditNoteColor("yellow");
+  };
 
   const [waConversations, setWaConversations] = useState([]);
   const [waSelectedId, setWaSelectedId] = useState(null);
@@ -3769,6 +3838,167 @@ function LegalTraining() {
         </div>
       </TabsContent>
     </Tabs>
+
+      {/* Colored Notes Panel (Agenda IA) */}
+      <div className="fixed bottom-6 right-6 z-50">
+        {/* Toggle button */}
+        <Button
+          onClick={() => setShowNotesPanel(!showNotesPanel)}
+          className="shadow-lg rounded-full"
+          aria-label={showNotesPanel ? "Ocultar notas" : "Mostrar notas"}
+        >
+          <StickyNote className="w-5 h-5" />
+        </Button>
+
+        {/* Notes Panel */}
+        {showNotesPanel && (
+          <div
+            className="absolute bottom-16 right-0 w-96 lg:w-[400px] bg-card border border-border rounded-2xl shadow-2xl overflow-hidden animate-fade-up"
+            style={{ boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)" }}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between p-3 border-b border-border bg-muted/30">
+              <div className="flex items-center gap-2">
+                <StickyNote className="w-4 h-4 text-primary" />
+                <h3 className="text-sm font-semibold">Bloco de Notas</h3>
+                <Badge variant="secondary" className="text-[10px]">{notes.length}</Badge>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  onClick={() => setNotesPanelCollapsed(!notesPanelCollapsed)}
+                  aria-label={notesPanelCollapsed ? "Expandir" : "Colapsar"}
+                >
+                  {notesPanelCollapsed ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  onClick={() => setShowNotesPanel(false)}
+                  aria-label="Fechar"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Content */}
+            {!notesPanelCollapsed && (
+              <div className="flex flex-col max-h-[500px]">
+                {/* Add note button */}
+                <div className="p-3 border-b border-border">
+                  <Button
+                    size="sm"
+                    onClick={addNote}
+                    className="w-full gap-2 justify-start"
+                    aria-label="Adicionar nova nota"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Nova Nota
+                  </Button>
+                </div>
+
+                {/* Notes list */}
+                <ScrollArea className="flex-1 p-2 space-y-2">
+                  {notes.length === 0 ? (
+                    <div className="text-center py-8 text-muted-foreground">
+                      <StickyNote className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                      <p className="text-xs">Nenhuma nota ainda</p>
+                      <p className="text-[10px] mt-1">Clique em "Nova Nota" para começar</p>
+                    </div>
+                  ) : (
+                    notes.map((note) => {
+                      const colorConfig = NOTE_COLORS.find(c => c.id === note.color) || NOTE_COLORS[0];
+                      const isEditing = editingNoteId === note.id;
+                      return (
+                        <div
+                          key={note.id}
+                          className="relative border rounded-xl overflow-hidden transition-all"
+                          style={{
+                            backgroundColor: colorConfig.bg,
+                            borderColor: colorConfig.border,
+                          }}
+                        >
+                          {isEditing ? (
+                            <div className="p-3 space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[10px] text-muted-foreground">Cor:</span>
+                                <div className="flex gap-1 flex-wrap">
+                                  {NOTE_COLORS.map((c) => (
+                                    <button
+                                      key={c.id}
+                                      onClick={() => setEditNoteColor(c.id)}
+                                      className={`w-5 h-5 rounded-full border-2 transition-transform ${
+                                        editNoteColor === c.id ? "scale-110" : ""
+                                      }`}
+                                      style={{
+                                        backgroundColor: c.bg,
+                                        borderColor: editNoteColor === c.id ? c.border : "transparent",
+                                      }}
+                                      aria-label={c.name}
+                                      aria-pressed={editNoteColor === c.id}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                              <textarea
+                                value={editNoteContent}
+                                onChange={(e) => setEditNoteContent(e.target.value)}
+                                placeholder="Digite sua nota..."
+                                className="w-full text-sm p-2 rounded-lg border bg-background resize-none min-h-[80px] focus:outline-none focus:ring-2 focus:ring-primary"
+                                autoFocus
+                              />
+                              <div className="flex gap-2 justify-end">
+                                <Button size="sm" variant="ghost" onClick={cancelEditNote} className="text-[10px]">
+                                  Cancelar
+                                </Button>
+                                <Button size="sm" onClick={() => updateNote(note.id, editNoteContent, editNoteColor)} className="text-[10px]">
+                                  Salvar
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="p-3 min-h-[60px]">
+                                <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: colorConfig.text }}>
+                                  {note.content || <span className="text-muted-foreground italic">(vazia - clique para editar)</span>}
+                                </p>
+                              </div>
+                              <div className="absolute top-2 right-2 flex gap-1 opacity-0 hover:opacity-100 transition-opacity">
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-6 w-6"
+                                  onClick={() => startEditNote(note)}
+                                  aria-label="Editar nota"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </Button>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-6 w-6"
+                                  onClick={() => deleteNote(note.id)}
+                                  aria-label="Excluir nota"
+                                >
+                                  <Trash2 className="w-3 h-3 text-red-500" />
+                                </Button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </ScrollArea>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

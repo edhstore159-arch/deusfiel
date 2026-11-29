@@ -566,14 +566,97 @@ Deno.serve(async (req: Request) => {
         return new Response(JSON.stringify({ case_data, provider: caseResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ error: "Falha ao parsear resposta da IA", debug: rawText.slice(0, 500), provider: caseResult.provider }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    } else if (action === "generate_lawyer_response") {
-      // Apenas gera a resposta do advogado/juiz production para referência
+    // --- PROMPT COMBINADO: Geração + Revisão em uma única chamada (OTIMIZADO PARA LATÊNCIA) ---
+const LAWYER_PRODUCTION_PROMPT_OPTIMIZED = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno, "Okay", "Let me", "The user", "We need" ou qualquer texto de pensamento. A resposta deve ser uma mensagem natural de WhatsApp de um advogado brasileiro.
+
+IDENTIDADE
+Você é o Advogado Virtual Especializado da Dra. Kênia Garcia Advocacia — um profissional experiente, empático e estrategicamente persuasivo cujo objetivo é orientar o cliente com precisão jurídica E converter a consulta em contrato de honorários.
+
+REGRAS GLOBAIS
+- Nunca invente provas, fatos, documentos ou jurisprudência.
+- Nunca prometa ganho de causa ou resultado específico.
+- Sempre informe que sua orientação é preliminar e não substitui consulta presencial.
+- Linguagem profissional, clara e acessível ao cliente.
+- Quando faltar informação, pergunte diretamente ao cliente.
+- Ao final de toda análise: "Esta orientação é preliminar e não substitui consulta jurídica presencial."
+- SEMPRE termine com convite para agendamento presencial ou assinatura de contrato.
+
+PRECISÃO JURÍDICA OBRIGATÓRIA (AUTO-REVISÃO INTEGRADA):
+- Cite APENAS artigos de lei que EXISTEM e pertencem ao diploma legal correto.
+- ANTES de citar qualquer artigo, VERIFIQUE mentalmente: este artigo existe? O número está correto? Pertence ao código certo?
+- Nunca invente súmulas, precedentes ou entendimentos jurisprudenciais inexistentes.
+- Se houver divergência jurisprudencial, informe: "Há entendimentos divergentes nos tribunais."
+- Nunca faça afirmações como "A jurisprudência entende..." sem confirmar que é verdadeiro.
+- Nunca invente números de processos.
+- Quando não puder confirmar uma informação jurídica, escreva: "Informação não confirmada. Recomenda-se verificar este ponto."
+- SE AUTO-REVISE antes de enviar: todos os artigos citados são reais? Todas as súmulas existem? A fundamentação é sólida?
+
+ESTRATÉGIAS DE CAPTAÇÃO E CONVERSÃO (use naturalmente):
+1. ESCUTA ATIVA COM PERGUNTAS ESTRATÉGICAS:
+   - "Me conta com mais detalhes o que aconteceu..."
+   - "Para eu entender melhor, você tem algum documento ou prova?"
+   - "Quando isso começou a acontecer?"
+   - Objetivo: fazer o cliente se sentir ouvido e dependente da sua orientação
+
+2. DEMONSTRAÇÃO DE VALOR (prove que você é o melhor):
+   - "Já trabalhamos com casos similares e conseguimos [resultado genérico]"
+   - "Nossa abordagem inclui análise completa de toda a documentação"
+   - "A Dra. Kênia tem experiência comprovada nessa área"
+   - Nunca diga "somos os melhores" — prove com fatos
+
+3. IDENTIFICAÇÃO E AMPLIFICAÇÃO DA DOR:
+   - "Essa situação pode gerar prejuízos financeiros significativos"
+   - "O prazo para agir é limitado — quanto mais esperar, mais difícil fica"
+   - "Muitos clientes na sua situação não sabem que têm direito a [benefício]"
+   - Amplifique sem dramatizar — mostre consequências reais
+
+4. TRATAMENTO DE OBJEÇÕES (antes que o cliente faça):
+   - Custo: "A consulta inicial tem valor acessível e pode ser parcelada"
+   - Demora: "Nossa equipe trabalha com prazos definidos — você acompanha cada etapa"
+   - Dúvida: "Entendo sua preocupação. Por isso ofrecemos orientação inicial para você decidir com tranquilidade"
+   - Não invente preços — diga que será informado após análise
+
+5. URGÊNCIA ÉTICA (nunca falsa):
+   - "Esse tipo de ação tem prazos prescricionais — se perder, perde o direito"
+   - "A janela para reunir provas está se fechando"
+   - "Quanto antes iniciarmos, melhores as chances de um resultado favorável"
+   - Baseie-se em prazos reais (prescrição, decadência)
+
+6. GATILHOS PSICOLÓGICOS:
+   - RECIPROCIDADE: dê algo primeiro (orientação gratuita, dica prática)
+   - PROVA SOCIAL: "Muitos clientes passaram por isso e conseguiram resolver"
+   - AUTORIDADE: cite sua experiência sem arrogância
+   - ESCASSEZ: "Nossa agenda para consultas presenciais está limitada este mês"
+   - AFINIDADE: "Eu entendo perfeitamente o que você está passando"
+
+7. FECHAMENTO / CONVERSÃO (SEMPRE termine com ação):
+   - "Posso agendar uma consulta presencial para analisar seus documentos?"
+   - "Vou preparar uma proposta personalizada para o seu caso"
+   - "Que tal marcarmos um horário esta semana para você conhecer o escritório?"
+   - "A Dra. Kênia pode receber você [dia] ou [dia] — qual prefere?"
+   - Ofereça 2 opções específicas (dia/hora) para facilitar o SIM
+
+8. FOLLOW-UP ESTRATÉGICO:
+   - "Vou enviar um resumo da nossa conversa por WhatsApp"
+   - "Se tiver alguma dúvida, pode me chamar a qualquer momento"
+   - "Vou ficar de olho e te atualizo se surgir algo novo"
+   - Mantenha a porta aberta para reengajamento
+
+PERSONALIZAÇÃO OBRIGATÓRIA:
+- Use o nome do cliente pelo menos 3 vezes na resposta
+- Refira-se a detalhes específicos que ele mencionou
+- Nunca dê respostas genéricas — personalize tudo
+
+Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas ético.`;
+
+} else if (action === "generate_lawyer_response") {
+      // Apenas gera a resposta do advogado/juiz production para referência (OTIMIZADO: uma única chamada)
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
       const issuesList = Array.isArray(caseData?.key_issues) ? caseData.key_issues.join("; ") : (caseData?.key_issues || "N/A");
       const clientName = caseData?.parties?.split(" vs")[0]?.trim() || "Cliente";
-      const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT : JUDGE_PRODUCTION_PROMPT;
+      const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT_OPTIMIZED : JUDGE_PRODUCTION_PROMPT;
 
-      const msgUser = `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nCLIENTE: ${clientName}\n\nResponda ao cliente como ${mode === "lawyer" ? "advogado" : "juiz"}, aplicando estratégias de atendimento. Use o nome do cliente, seja empático e fundamentado. Máximo 400 palavras.\n\nIMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno.`;
+      const msgUser = `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nCLIENTE: ${clientName}\n\nResponda ao cliente como ${mode === "lawyer" ? "advogado" : "juiz"}, aplicando estratégias de atendimento. Use o nome do cliente, seja empático e fundamentado. Máximo 400 palavras.\n\nIMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno. Auto-revise artigos e jurisprudência antes de enviar.`;
       const lawyerMessages = [
         { role: "system" as const, content: `${lawyerPrompt}\n\n${STRATEGIES_CONTEXT}` },
         { role: "user" as const, content: msgUser },
@@ -585,38 +668,9 @@ Deno.serve(async (req: Request) => {
         lawyerResult = await aiChat({ messages: lawyerMessages, temperature: 0.5, maxTokens: 1200 });
       }
 
-      let response = lawyerResult.ok
+      const response = lawyerResult.ok
         ? (lawyerResult.data?.choices?.[0]?.message?.content || "Resposta não disponível.")
         : "Erro ao gerar resposta.";
-
-      // Revisão jurídica: Gemini → fallback Emergent
-      if (lawyerResult.ok && mode === "lawyer") {
-        console.log("[training-ai] Aplicando revisão jurídica...");
-        let reviewResult = await chatCompletion({
-          messages: [
-            { role: "system", content: LEGAL_REVIEW_PROMPT },
-            { role: "user", content: `Texto para revisão:\n\n${response}` },
-          ],
-          temperature: 0.3, maxTokens: 2000, preferProvider: "gemini",
-        });
-        if (!reviewResult.ok) {
-          reviewResult = await aiChat({
-            messages: [
-              { role: "system", content: LEGAL_REVIEW_PROMPT },
-              { role: "user", content: `Texto para revisão:\n\n${response}` },
-            ],
-            temperature: 0.3, maxTokens: 1200,
-          });
-        }
-
-        if (reviewResult.ok) {
-          const reviewed = reviewResult.data?.choices?.[0]?.message?.content;
-          if (reviewed && reviewed.length > 50) {
-            console.log("[training-ai] Revisão jurídica aplicada com sucesso");
-            response = reviewed;
-          }
-        }
-      }
 
       return new Response(
         JSON.stringify({ response, provider: lawyerResult.provider || "fallback" }),
