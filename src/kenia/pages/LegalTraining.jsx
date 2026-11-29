@@ -1477,8 +1477,8 @@ function LegalTraining() {
   const filteredCases = realCases.filter((c) => c.area === area && c.difficulty === difficulty);
 
   return (
-    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100dvh-4rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4">
-      <Tabs value={activeSection} onValueChange={setActiveSection} className="h-full flex flex-col">
+    <div className="p-2 sm:p-3 lg:p-4 h-[calc(100vh-4rem)] h-[calc(100dvh-4rem)] flex flex-col gap-2 sm:gap-3 lg:gap-4 min-h-0 pb-safe">
+      <Tabs value={activeSection} onValueChange={setActiveSection} className="h-full flex flex-col min-h-0">
         <div className="flex items-center justify-between shrink-0">
           <TabsList>
             <TabsTrigger value="treinamento"><GraduationCap className="w-3 h-3 mr-1" /> Treinamento</TabsTrigger>
@@ -2422,13 +2422,13 @@ function LegalTraining() {
 
       {/* Mobile */}
       <div className="flex-1 min-h-0 lg:hidden">
-        <Tabs value={currentSession ? "chat" : "config"} className="h-full flex flex-col">
-          <TabsList className="shrink-0">
+        <Tabs value={currentSession ? "chat" : "config"} className="h-full flex flex-col min-h-0">
+          <TabsList className="shrink-0 sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border">
             <TabsTrigger value="config"><BookOpen className="w-3 h-3 mr-1" /> Config</TabsTrigger>
             <TabsTrigger value="chat" disabled={!currentSession}><MessageSquare className="w-3 h-3 mr-1" /> Responder</TabsTrigger>
           </TabsList>
           <TabsContent value="config" className="flex-1 min-h-0 mt-2">
-            <ScrollArea className="h-full p-3">
+            <ScrollArea className="h-full p-3 pb-20">
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2">
                   <button onClick={() => setMode("lawyer")} className={`p-2 rounded-lg border text-left ${mode === "lawyer" ? "border-gold-300 bg-gold-50" : "border-nude-200"}`}>
@@ -2693,8 +2693,8 @@ function LegalTraining() {
             </ScrollArea>
           </TabsContent>
           <TabsContent value="chat" className="flex-1 min-h-0 mt-2">
-            <div className="h-full flex flex-col">
-              <ScrollArea className="flex-1 p-3">
+            <div className="h-full flex flex-col min-h-0">
+              <ScrollArea className="flex-1 p-3 pb-20">
                 <div className="space-y-3">
                   {currentSession?.messages.map((m, i) => {
                     const isLawyerRef = m.role === "assistant" && m.content?.startsWith("📋 **ARGUMENTAÇÃO DO ADVOGADO");
@@ -3095,20 +3095,22 @@ function LegalTraining() {
 
         {/* Mobile: Conversas */}
         <div className="flex-1 min-h-0 lg:hidden flex flex-col">
-          <Tabs value={waMobileTab} onValueChange={setWaMobileTab} className="h-full flex flex-col">
-            <TabsList className="shrink-0">
+          <Tabs value={waMobileTab} onValueChange={setWaMobileTab} className="h-full flex flex-col min-h-0">
+            <TabsList className="shrink-0 sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b border-border">
               <TabsTrigger value="contatos"><Phone className="w-3 h-3 mr-1" /> Contatos</TabsTrigger>
               <TabsTrigger value="mensagens" disabled={!waSelectedId}><MessageSquare className="w-3 h-3 mr-1" /> Chat</TabsTrigger>
             </TabsList>
             <TabsContent value="contatos" className="flex-1 min-h-0 mt-2">
-              <div className="h-full overflow-y-auto">
-                {waLoading ? (
+              <ScrollArea className="h-full">
+                {waLoading && (
                   <div className="p-3 text-xs text-muted-foreground text-center flex items-center justify-center gap-2">
                     <Loader2 className="w-3 h-3 animate-spin" /> Carregando...
                   </div>
-                ) : waConversations.length === 0 ? (
+                )}
+                {!waLoading && waConversations.length === 0 && (
                   <div className="p-4 text-center text-xs text-muted-foreground">Nenhuma conversa</div>
-                ) : (
+                )}
+                {!waLoading && waConversations.length > 0 && (
                   <div className="space-y-1">
                     {waConversations.map((conv) => (
                       <button
@@ -3132,10 +3134,10 @@ function LegalTraining() {
                     ))}
                   </div>
                 )}
-              </div>
+              </ScrollArea>
             </TabsContent>
             <TabsContent value="mensagens" className="flex-1 min-h-0 mt-2">
-              <div className="h-full flex flex-col">
+              <div className="h-full flex flex-col min-h-0">
                 {waSelectedId ? (() => {
                   const selectedConv = waConversations.find((c) => c.id === waSelectedId);
                   return (
