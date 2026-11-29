@@ -12,6 +12,10 @@ async function searchRealJurisprudence(
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
+    // Add timeout to prevent hanging
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+
     const response = await fetch(`${supabaseUrl}/functions/v1/legal-search`, {
       method: "POST",
       headers: {
@@ -20,7 +24,10 @@ async function searchRealJurisprudence(
         "apikey": supabaseKey,
       },
       body: JSON.stringify({ query, area, limit, includeSimilar: !!caseText, caseText }),
+      signal: controller.signal,
     });
+
+    clearTimeout(timeoutId);
 
     if (!response.ok) {
       console.warn("[training-ai] Legal search failed:", response.status);
@@ -30,7 +37,7 @@ async function searchRealJurisprudence(
     const data = await response.json();
     return [...(data.results || []), ...(data.similarCases || [])];
   } catch (e) {
-    console.warn("[training-ai] Legal search error:", e);
+    console.warn("[training-ai] Legal search error (continuing without jurisprudence):", e);
     return [];
   }
 }
