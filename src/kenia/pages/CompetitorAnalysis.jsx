@@ -11,6 +11,7 @@ import {
   Share2, Instagram, Target, Zap, AlertTriangle, CheckCircle2, X,
   Download, Copy, Image, Video, FileText, Maximize2,
   Users, Award, TrendingUp as TrendingUpIcon, Table,
+  Facebook, Linkedin, Twitter, Youtube,
 } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -467,6 +468,64 @@ function EmptyState({ onAdd }) {
 
 function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
   const [expanded, setExpanded] = useState(true);
+  const [showInstagramMedia, setShowInstagramMedia] = useState(false);
+  const [instagramMedia, setInstagramMedia] = useState([]);
+  const [loadingMedia, setLoadingMedia] = useState(false);
+
+  const handleFetchInstagramMedia = async () => {
+    if (showInstagramMedia) {
+      setShowInstagramMedia(false);
+      return;
+    }
+
+    setLoadingMedia(true);
+    try {
+      const supaUrl = import.meta.env.VITE_SUPABASE_URL;
+      const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess?.session?.access_token;
+
+      const resp = await fetch(`${supaUrl}/functions/v1/fetch-instagram-media`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: anonKey || "",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          username: competitor.handle,
+          limit: 25,
+        }),
+      });
+
+      const data = await resp.json();
+
+      if (!resp.ok) {
+        throw new Error(data.error || "Erro ao buscar mídia do Instagram");
+      }
+
+      if (data.media && data.media.length > 0) {
+        setInstagramMedia(data.media);
+        setShowInstagramMedia(true);
+        toast.success(`${data.media.length} posts encontrados!`);
+      } else {
+        toast.info("Nenhum post encontrado ou perfil privado");
+      }
+    } catch (e) {
+      toast.error("Erro ao buscar mídia: " + (e?.message || "falha"));
+    } finally {
+      setLoadingMedia(false);
+    }
+  };
+
+  const handleDownloadImage = (url, filename) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.target = '_blank';
+    a.click();
+    toast.success('Download iniciado!');
+  };
 
   return (
     <Card className="border-nude-200 overflow-hidden" data-testid={`competitor-${competitor.id}`}>
@@ -505,6 +564,21 @@ function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
           </Button>
           <Button
             size="sm"
+            variant="outline"
+            className="gap-1.5 h-8 text-xs"
+            disabled={loadingMedia}
+            onClick={handleFetchInstagramMedia}
+          >
+            {loadingMedia ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Carregando…</>
+            ) : showInstagramMedia ? (
+              <><Eye className="w-3.5 h-3.5" /> Ocultar Posts</>
+            ) : (
+              <><Download className="w-3.5 h-3.5" /> Baixar Posts</>
+            )}
+          </Button>
+          <Button
+            size="sm"
             variant="ghost"
             className="h-8 w-8 p-0 text-nude-400 hover:text-rose-500"
             onClick={onRemove}
@@ -513,6 +587,80 @@ function CompetitorCard({ competitor, result, loading, onAnalyze, onRemove }) {
           </Button>
         </div>
       </div>
+
+      {/* Instagram Media Gallery */}
+      {showInstagramMedia && instagramMedia.length > 0 && (
+        <div className="bg-nude-50 border-t border-nude-200 p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="font-semibold text-nude-800 flex items-center gap-2">
+              <Instagram className="w-4 h-4 text-pink-600" />
+              Posts do Instagram (@{competitor.handle})
+            </h4>
+            <Button variant="ghost" size="sm" onClick={() => setShowInstagramMedia(false)}>
+              <X className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 max-h-96 overflow-auto">
+            {instagramMedia.map((media, idx) => (
+              <div key={media.id} className="group relative bg-white rounded-lg border border-nude-200 overflow-hidden hover:shadow-md transition-shadow">
+                {media.media_type === 'CAROUSEL_ALBUM' && media.children && media.children.length > 0 ? (
+                  <div className="relative aspect-square">
+                    <img
+                      src={media.children[0].media_url || media.children[0].thumbnail_url}
+                      alt={`${competitor.handle} post ${idx}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span className="text-white text-sm font-medium">Carrossel ({media.children.length})</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="relative aspect-square">
+                    <img
+                      src={media.media_url || media.thumbnail_url}
+                      alt={`${competitor.handle} post ${idx}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {media.media_type === 'VIDEO' && (
+                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <span className="text-white text-lg">▶</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center justify-between">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 p-0 bg-white/20 text-white hover:bg-white/30 rounded-full"
+                      onClick={() => handleDownloadImage(
+                        media.media_url || media.thumbnail_url,
+                        `${competitor.handle}-post-${idx}.${media.media_type === 'VIDEO' ? 'mp4' : 'jpg'}`
+                      )}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 p-0 bg-white/20 text-white hover:bg-white/30 rounded-full"
+                      onClick={() => window.open(media.permalink, '_blank')}
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {instagramMedia.length === 0 && (
+            <div className="text-center py-8 text-nude-500 text-sm">
+              Nenhum post público encontrado
+            </div>
+          )}
+        </div>
+      )}
 
       {result ? (
         <div className="bg-nude-50">
@@ -699,6 +847,32 @@ function PostsRanking({ posts, type }) {
   const [generatingImage, setGeneratingImage] = useState(null);
   const [generatedImages, setGeneratedImages] = useState({});
   const [openCreative, setOpenCreative] = useState({});
+  const [imageFormat, setImageFormat] = useState("instagram");
+
+  const formatOptions = [
+    { value: "instagram", label: "Instagram (4:5)", icon: Instagram, desc: "Post/Reels vertical 1080x1350" },
+    { value: "instagram_story", label: "Instagram Story (9:16)", icon: Instagram, desc: "Story/Reels 1080x1920" },
+    { value: "facebook", label: "Facebook (1.91:1)", icon: Facebook, desc: "Feed post 1200x630" },
+    { value: "facebook_story", label: "Facebook Story (9:16)", icon: Facebook, desc: "Story 1080x1920" },
+    { value: "linkedin", label: "LinkedIn (1.91:1)", icon: Linkedin, desc: "Feed post 1200x627" },
+    { value: "twitter", label: "Twitter/X (16:9)", icon: Twitter, desc: "Tweet image 1600x900" },
+    { value: "tiktok", label: "TikTok (9:16)", icon: Youtube, desc: "Video cover 1080x1920" },
+    { value: "youtube", label: "YouTube Thumbnail (16:9)", icon: Youtube, desc: "Thumbnail 1280x720" },
+  ];
+
+  const getFormatConfig = (fmt) => {
+    const configs = {
+      instagram: { aspect: "4:5", width: 1024, height: 1280, desc: "Instagram post/Reels vertical" },
+      instagram_story: { aspect: "9:16", width: 1024, height: 1820, desc: "Instagram Story/Reels" },
+      facebook: { aspect: "1.91:1", width: 1200, height: 630, desc: "Facebook feed post" },
+      facebook_story: { aspect: "9:16", width: 1080, height: 1920, desc: "Facebook Story" },
+      linkedin: { aspect: "1.91:1", width: 1200, height: 627, desc: "LinkedIn feed post" },
+      twitter: { aspect: "16:9", width: 1600, height: 900, desc: "Twitter/X tweet image" },
+      tiktok: { aspect: "9:16", width: 1080, height: 1920, desc: "TikTok video cover" },
+      youtube: { aspect: "16:9", width: 1280, height: 720, desc: "YouTube thumbnail" },
+    };
+    return configs[fmt] || configs.instagram;
+  };
 
   const handleCopy = (text, label) => {
     navigator.clipboard.writeText(text).then(() => toast.success(`${label} copiado!`));
@@ -719,7 +893,8 @@ function PostsRanking({ posts, type }) {
       const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
       // Build prompt from media_description
-      const prompt = creative.media_description || `${post.type} sobre ${post.theme} para Instagram, escritório de advocacia, profissional`;
+      const prompt = creative.media_description || `${post.type} sobre ${post.theme} para ${imageFormat}, escritório de advocacia, profissional`;
+      const fmtConfig = getFormatConfig(imageFormat);
 
       const resp = await fetch(`${supaUrl}/functions/v1/generate-cover-image`, {
         method: "POST",
@@ -728,10 +903,12 @@ function PostsRanking({ posts, type }) {
           apikey: anonKey || "",
         },
         body: JSON.stringify({
-          prompt: `${prompt}. Instagram ${post.type} format, vertical 4:5, professional legal marketing photography`,
-          format: "instagram",
-          network: "instagram",
+          prompt: `${prompt}. ${fmtConfig.desc}, ${fmtConfig.aspect} aspect ratio, professional legal marketing photography`,
+          format: imageFormat,
+          network: imageFormat.split("_")[0],
           case_type: "advocacia",
+          output_width: fmtConfig.width,
+          output_height: fmtConfig.height,
         }),
       });
 
@@ -872,30 +1049,48 @@ Gerado em: ${new Date().toLocaleString('pt-BR')}
                           {isVideo ? <Video className="w-3.5 h-3.5 text-purple-600" /> : <Image className="w-3.5 h-3.5 text-blue-600" />}
                           <span className="text-[10px] uppercase tracking-wider text-nude-500">Descrição do Mídia</span>
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-6 text-[10px] gap-1"
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleGenerateImage(p, i); }}
-                          disabled={generatingImage === `${p.type}-${i}`}
-                        >
-                          {generatingImage === `${p.type}-${i}` ? (
-                            <>
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                              Gerando...
-                            </>
-                          ) : generatedImages[`${p.type}-${i}`] ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              Gerada
-                            </>
-                          ) : (
-                            <>
-                              <Image className="w-3 h-3" />
-                              Gerar Imagem
-                            </>
-                          )}
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          {/* Format Selector */}
+                          <Select value={imageFormat} onValueChange={setImageFormat}>
+                            <SelectTrigger className="h-6 w-36 text-[10px]">
+                              <SelectValue placeholder="Formato" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {formatOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  <div className="flex items-center gap-2">
+                                    <opt.icon className="w-3.5 h-3.5" />
+                                    <span>{opt.label}</span>
+                                  </div>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-[10px] gap-1"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleGenerateImage(p, i); }}
+                            disabled={generatingImage === `${p.type}-${i}`}
+                          >
+                            {generatingImage === `${p.type}-${i}` ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                Gerando...
+                              </>
+                            ) : generatedImages[`${p.type}-${i}`] ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                Gerada
+                              </>
+                            ) : (
+                              <>
+                                <Image className="w-3 h-3" />
+                                Gerar Imagem
+                              </>
+                            )}
+                          </Button>
+                        </div>
                       </div>
 
                       {/* Generated Image Display - with fallback placeholder */}
