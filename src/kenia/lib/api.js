@@ -12,6 +12,9 @@ const DEFAULT_BACKEND = "https://backend-gygy.onrender.com";
 const DEAD_BACKENDS = new Set(["https://deusfiel-backend.onrender.com"]);
 const configuredBackend = (readBackendOverride() || import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
 const BACKEND_URL = (DEAD_BACKENDS.has(configuredBackend) ? DEFAULT_BACKEND : configuredBackend || DEFAULT_BACKEND).replace(/\/$/, "");
+// Baileys pode rodar em um serviço separado do backend principal.
+const BAILEYS_URL = (readBackendOverride() || import.meta.env.VITE_BAILEYS_URL || configuredBackend || DEFAULT_BACKEND).trim().replace(/\/$/, "");
+const BAILEYS_TOKEN = (import.meta.env.VITE_BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026").trim();
 export { BACKEND_URL };
 export const HAS_BACKEND = Boolean(BACKEND_URL);
 export const API = HAS_BACKEND ? `${BACKEND_URL}/api` : "";
@@ -1465,6 +1468,8 @@ liveApi.interceptors.request.use((cfg) => {
   // Injeta ?instance=<nome> nas rotas Baileys para suportar múltiplos números.
   const url = String(cfg.url || "");
   if (url.startsWith("/whatsapp/baileys")) {
+    cfg.baseURL = `${BAILEYS_URL}/api`;
+    cfg.headers["x-internal-token"] = BAILEYS_TOKEN;
     const inst = readBaileysInstance();
     if (inst) {
       cfg.params = { ...(cfg.params || {}), instance: inst };
@@ -1503,8 +1508,6 @@ const fallbackToStaticGetPaths = new Set([
   "/whatsapp/contacts",
   "/whatsapp/config",
   "/whatsapp/logs",
-  "/whatsapp/baileys/status",
-  "/whatsapp/baileys/qr",
   "/processes",
   "/finance/transactions",
   "/crm/stages",
@@ -1526,8 +1529,6 @@ const backendSafeGetPaths = new Set([
   "/whatsapp/qr/image",
   "/whatsapp/config",
   "/whatsapp/logs",
-  "/whatsapp/baileys/status",
-  "/whatsapp/baileys/qr",
 ]);
 
 export const api = HAS_BACKEND

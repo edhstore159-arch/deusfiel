@@ -61,13 +61,14 @@ export default function CompetitorAnalysis() {
   const [igLoginOpen, setIgLoginOpen] = useState(false);
   const [igSessionInput, setIgSessionInput] = useState(readIgSessionId);
 
-  const saveIgSession = () => {
-    const value = (igSessionInput || "").trim();
+  const saveIgSession = (valueOverride) => {
+    const value = (typeof valueOverride === "string" ? valueOverride : igSessionInput || "").trim();
     try {
       if (value) localStorage.setItem(IG_SESSION_KEY, value);
       else localStorage.removeItem(IG_SESSION_KEY);
     } catch {}
     setIgSessionId(value);
+    setIgSessionInput(value);
     setIgLoginOpen(false);
     if (value) toast.success("Instagram conectado no modo fácil!");
     else toast.info("Sessão do Instagram removida.");
@@ -189,6 +190,16 @@ export default function CompetitorAnalysis() {
           </Badge>
           <Button
             size="sm"
+            variant="outline"
+            className={`gap-1.5 text-xs ${igSessionId ? "border-emerald-300 text-emerald-700 bg-emerald-50" : ""}`}
+            onClick={() => { setIgSessionInput(igSessionId); setIgLoginOpen(true); }}
+            data-testid="ig-easy-login-btn"
+          >
+            {igSessionId ? <CheckCircle2 className="w-3.5 h-3.5" /> : <KeyRound className="w-3.5 h-3.5" />}
+            {igSessionId ? "Instagram conectado" : "Login fácil Instagram"}
+          </Button>
+          <Button
+            size="sm"
             className="bg-nude-900 hover:bg-nude-800 gap-1.5 text-xs"
             onClick={() => setShowForm(true)}
             data-testid="add-competitor-btn"
@@ -267,6 +278,8 @@ export default function CompetitorAnalysis() {
                 loading={loading === comp.id}
                 onAnalyze={() => runAnalysis(comp)}
                 onRemove={() => removeCompetitor(comp.id)}
+                igSessionId={igSessionId}
+                onNeedLogin={() => setIgLoginOpen(true)}
               />
             ))}
             {/* Comparison Charts Section */}
@@ -276,6 +289,53 @@ export default function CompetitorAnalysis() {
           </div>
         )}
       </div>
+
+      {/* Login fácil do Instagram (cookie sessionid) */}
+      <Dialog open={igLoginOpen} onOpenChange={setIgLoginOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Instagram className="w-5 h-5 text-pink-600" /> Conectar Instagram (modo fácil)
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 text-sm">
+            <p className="text-nude-600">
+              Sem criar app no Meta. Você só cola o cookie <code>sessionid</code> da sua conta —
+              ele fica salvo apenas neste navegador.
+            </p>
+            <ol className="list-decimal pl-5 space-y-1.5 text-nude-700">
+              <li>Abra <strong>instagram.com</strong> no computador e faça login.</li>
+              <li>Pressione <strong>F12</strong> → aba <strong>Application</strong> → <strong>Cookies</strong> → <strong>https://www.instagram.com</strong>.</li>
+              <li>Copie o valor da linha <code>sessionid</code>.</li>
+              <li>Cole no campo abaixo e clique em <strong>Salvar</strong>.</li>
+            </ol>
+            <div>
+              <Label>Cookie sessionid</Label>
+              <Input
+                type="password"
+                value={igSessionInput}
+                onChange={(e) => setIgSessionInput(e.target.value)}
+                placeholder="cole aqui o valor do sessionid"
+                data-testid="ig-sessionid-input"
+              />
+            </div>
+            <div className="text-[11px] text-nude-500 bg-nude-50 border border-nude-200 rounded p-2">
+              Modo não oficial para uso pessoal. Se a sessão expirar, repita o processo.
+              A alternativa oficial é o OAuth via Meta (página Criativos).
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            {igSessionId && (
+              <Button variant="outline" onClick={() => saveIgSession("")}>
+                Desconectar
+              </Button>
+            )}
+            <Button onClick={() => saveIgSession()} className="bg-nude-900 hover:bg-nude-800" data-testid="ig-sessionid-save">
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

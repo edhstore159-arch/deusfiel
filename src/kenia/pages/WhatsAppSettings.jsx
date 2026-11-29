@@ -126,7 +126,7 @@ export default function WhatsAppSettings() {
         const { data: st } = await api.get("/whatsapp/baileys/status");
         if (st?.connected) return;
         if (st?.qr_available && st?.qr_expires_in_s != null && st.qr_expires_in_s < 20) {
-          const { data } = await api.post("/whatsapp/baileys/reconnect");
+          const { data } = await api.post("/whatsapp/baileys/refresh");
           if (data?.ok) {
             setTimeout(() => pollBaileys(), 2000);
           }
@@ -173,7 +173,8 @@ export default function WhatsAppSettings() {
         // Não espera 5 falhas - isso travava a UI quando o backend demora pra gerar QR
         const shouldFetchQr =
           normalized.state === 'connecting' ||
-          normalized.qrAvailable === true ||
+          normalized.qr_available === true ||
+          normalized.has_qr === true ||
           disconnectCountRef.current >= MAX_DISCONNECTS_BEFORE_OFFLINE;
 
         if (shouldFetchQr) {
@@ -247,8 +248,11 @@ export default function WhatsAppSettings() {
         } catch {}
         pollBaileys();
       }, 1500);
-    } catch {
-      toast.error("Erro ao reconectar — verifique logs do backend");
+    } catch (e) {
+      const detail = e?.response?.status
+        ? `HTTP ${e.response.status} em /whatsapp/baileys/reconnect`
+        : (e?.message || "sem resposta");
+      toast.error(`Erro ao reconectar (${detail}). Verifique se o serviço Baileys está no ar e a URL em VITE_BAILEYS_URL.`, { duration: 10000 });
     } finally {
       setBaileysLoggingOut(false);
     }
@@ -727,7 +731,7 @@ export default function WhatsAppSettings() {
                     </div>
                     <p className="text-xs text-nude-500 mb-2">
                       Cole a URL pública do seu servidor Baileys (VPS/Railway/Render). Ele deve expor
-                      as rotas <code>/api/whatsapp/baileys/status|qr|logout|reconnect</code> e aceitar
+                      as rotas <code>/api/whatsapp/baileys/status|qr|refresh|logout|reconnect</code> e aceitar
                       o parâmetro <code>?instance=&lt;nome&gt;</code> para múltiplos números.
                     </p>
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -966,7 +970,7 @@ export default function WhatsAppSettings() {
                               return;
                             }
                             try {
-                              const { data } = await api.post("/whatsapp/baileys/reconnect");
+                              const { data } = await api.post("/whatsapp/baileys/refresh");
                               if (data?.ok) {
                                 toast.success("QR renovado sem apagar a sessão. Aguarde alguns segundos...");
                                 setTimeout(() => { pollBaileys(); }, 2500);

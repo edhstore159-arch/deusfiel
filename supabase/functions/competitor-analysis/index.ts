@@ -12,9 +12,10 @@ REGRAS ABSOLUTAS - VIOLAÇÃO = FALHA:
 1. RETORNE APENAS JSON VÁLIDO. Sem markdown, sem cercas de código, sem comentários, sem texto antes ou depois.
 2. NUNCA SE RECUSE A RESPONDER. NUNCA diga "não tenho acesso a dados do Instagram", "não posso acessar", "não tenho dados reais", "como modelo de linguagem", etc. VOCÊ DEVE GERAR A ANÁLISE.
 3. GERE DADOS SIMULADOS REALISTAS para escritório de advocacia brasileiro: seguidores 5.000-100.000, engajamento 1-5%, posts/semana 3-7.
-4. Se posts reais forem fornecidos, use-os como base. Se não, CRIE posts realistas condizentes com o nicho.
-5. engagement_rate como string com % (ex: "3.2%"). media_type: "video" para reels, "image" para posts/carrosséis.
-6. OBRIGATÓRIO: 3 top_posts e 2 worst_posts com objetos "creative" COMPLETOS (caption, hashtags, media_description, hook, cta, duration_seconds, music_trend). Para worst_posts, inclua array "issues".
+4. **SE POSTS REAIS FOREM FORNECIDOS (no bloco DADOS REAIS DE POSTS): USE ESSES POSTS REAIS para criar os top_posts e worst_posts.** Os objetos "creative" DEVEM conter a caption REAL, hashtags REAIS extraídas da legenda, media_description baseada no media_type e media_url reais. NÃO invente posts diferentes dos fornecidos.
+5. Se NENHUM post real for fornecido, CRIE posts simulados realistas condizentes com o nicho.
+6. engagement_rate como string com % (ex: "3.2%"). media_type: "video" para reels, "image" para posts/carrosséis.
+7. OBRIGATÓRIO: 3 top_posts e 2 worst_posts com objetos "creative" COMPLETOS (caption, hashtags, media_description, hook, cta, duration_seconds, music_trend). Para worst_posts, inclua array "issues".
 
 ESTRUTURA EXATA DO JSON:
 {

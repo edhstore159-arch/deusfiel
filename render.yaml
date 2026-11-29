@@ -18,6 +18,8 @@ services:
         value: https://deusfiel-baileys.onrender.com
       - key: VITE_BAILEYS_URL
         value: https://deusfiel-baileys.onrender.com
+      - key: VITE_BAILEYS_INTERNAL_TOKEN
+        value: legalflow-baileys-2026
       # Chaves sensíveis - configure no dashboard da Render (sync: false)
       - key: VITE_GROQ_API_KEY
         sync: false
@@ -59,8 +61,9 @@ services:
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      - key: BAILEYS_PORT
-        value: "8002"
+      - key: NODE_VERSION
+        value: "22"
+      # NÃO definir BAILEYS_PORT: o Render injeta PORT e o server.js deve usar PORT.
       - key: BAILEYS_AUTH_DIR
         value: /opt/render/project/src/auth_info
       - key: BAILEYS_INTERNAL_TOKEN
@@ -82,10 +85,12 @@ services:
         sync: false
       - key: FCC_AUTH_TOKEN
         sync: false
-    # Disco persistente para armazenar auth_info (sessão WhatsApp)
-    # IMPORTANTE: Crie no dashboard Render: Settings > Disks > Add Disk
-    # Name: baileys-auth, Mount Path: /opt/render/project/src/auth_info, Size: 1GB
-    # Se não criar o disco, a sessão será perdida a cada deploy/reinício
+    # Disco persistente para armazenar auth_info (sessão WhatsApp).
+    # Se o Blueprint já existir, confirme o disco em Settings > Disks.
+    disk:
+      name: baileys-auth
+      mountPath: /opt/render/project/src/auth_info
+      sizeGB: 1
 
   # ============================================
   # BACKEND PYTHON (FastAPI) - publicado separadamente
