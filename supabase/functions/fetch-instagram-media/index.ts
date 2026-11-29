@@ -4,6 +4,8 @@ const corsHeaders = {
 };
 
 const GRAPH_API_BASE = "https://graph.facebook.com/v20.0";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 interface InstagramMedia {
   id: string;
@@ -14,6 +16,38 @@ interface InstagramMedia {
   caption?: string;
   timestamp: string;
   children?: { data: InstagramMedia[] };
+}
+
+async function getUserToken(authHeader: string): Promise<string | null> {
+  try {
+    // Create Supabase client with user's auth
+    const supabaseRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        Authorization: authHeader,
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+      },
+    });
+    const userData = await supabaseRes.json();
+    if (!userData.id) return null;
+
+    // Query instagram_accounts for this user
+    const accountsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/instagram_accounts?user_id=eq.${userData.id}&select=access_token`,
+      {
+        headers: {
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+        },
+      }
+    );
+    const accounts = await accountsRes.json();
+    if (accounts?.length > 0 && accounts[0].access_token) {
+      return accounts[0].access_token;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -38,14 +72,17 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // If no access_token provided, try to get from user's connected account
+    // If no access_token provided, try to get from user's connected account in Supabase
     let token = access_token;
 
     if (!token) {
-      // This would require a Supabase client - for now return mock structure
+      token = await getUserToken(authHeader);
+    }
+
+    if (!token) {
       return new Response(JSON.stringify({
         error: "access_token obrigatório para buscar mídia do Instagram",
-        hint: "Conecte sua conta Instagram no painel ou forneça access_token"
+        hint: "Conecte sua conta Instagram no painel (Configurações > Instagram) ou forneça access_token na requisição"
       }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
