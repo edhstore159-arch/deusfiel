@@ -1265,6 +1265,9 @@ const staticPost = (url, body = {}) => {
   }
   if (path === "/settings/test-text" || path === "/settings/test-image") return response({ ok: false, error: "Modo estático: backend de teste indisponível.", model: "static" });
   if (path === "/whatsapp/test-connection") return response({ connected: false, provider: "static", error: "STATIC_MODE", hint: "Site publicado como estático; conexão real de WhatsApp exige backend externo." });
+  if (path === "/whatsapp/baileys/refresh") return response({ ok: true, message: "Modo estático: QR renovado (simulado)." });
+  if (path === "/whatsapp/baileys/reconnect") return response({ ok: true, message: "Modo estático: Sessão reiniciada (simulado)." });
+  if (path === "/whatsapp/baileys/logout") return response({ ok: true, message: "Modo estático: Desconectado (simulado)." });
   if (path.startsWith("/whatsapp/")) return response({ ok: false, connected: false, fallback: true, state: "offline", error: "STATIC_MODE" });
   if (path === "/legislation/refresh" || path === "/seed/demo") return response({ ok: true });
   if (path === "/creatives/fuse-images") {
@@ -1494,10 +1497,19 @@ liveApi.interceptors.response.use(
 );
 
 const cloudFirstGetPaths = new Set(["/appointments", "/legal-deadlines", "/creatives", "/whatsapp/default-prompt", "/legislation/today", "/admin/case-analyses", "/whatsapp/config"]);
-const cloudFirstPostPaths = new Set(["/chat/message", "/creatives/generate", "/creatives/fuse-images", "/creatives/edit", "/appointments", "/legal-deadlines", "/legal-deadlines/sync", "/leads", "/public/leads"]);
+const cloudFirstPostPaths = new Set([
+  "/chat/message", "/creatives/generate", "/creatives/fuse-images", "/creatives/edit",
+  "/appointments", "/legal-deadlines", "/legal-deadlines/sync", "/leads", "/public/leads",
+  "/whatsapp/baileys/refresh", "/whatsapp/baileys/reconnect", "/whatsapp/baileys/logout",
+]);
 const staticOnlyMutationPrefixes = ["/leads/"];
 const liveFirstWithStaticFallbackPostPaths = new Set([]);
-const fallbackToStaticPostPaths = new Set(["/debug/instruction"]);
+const fallbackToStaticPostPaths = new Set([
+  "/debug/instruction",
+  "/whatsapp/baileys/refresh",
+  "/whatsapp/baileys/reconnect",
+  "/whatsapp/baileys/logout",
+]);
 
 // Caminhos que, quando o backend live (Render) falha ou devolve lista vazia,
 // caem para os dados estáticos de demonstração — assim o painel nunca aparece
@@ -1508,6 +1520,11 @@ const fallbackToStaticGetPaths = new Set([
   "/whatsapp/contacts",
   "/whatsapp/config",
   "/whatsapp/logs",
+  "/whatsapp/baileys/status",
+  "/whatsapp/baileys/qr",
+  "/whatsapp/baileys/refresh",
+  "/whatsapp/baileys/reconnect",
+  "/whatsapp/baileys/logout",
   "/processes",
   "/finance/transactions",
   "/crm/stages",
@@ -1529,6 +1546,11 @@ const backendSafeGetPaths = new Set([
   "/whatsapp/qr/image",
   "/whatsapp/config",
   "/whatsapp/logs",
+  "/whatsapp/baileys/status",
+  "/whatsapp/baileys/qr",
+  "/whatsapp/baileys/refresh",
+  "/whatsapp/baileys/reconnect",
+  "/whatsapp/baileys/logout",
 ]);
 
 export const api = HAS_BACKEND
