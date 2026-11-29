@@ -1,6 +1,60 @@
 import { chatCompletion } from "../_shared/llm.ts";
 import { saveEvolvedPrompt, getEvolvedPrompt } from "../_shared/prompts.ts";
 
+// Helper: Call legal-search edge function for real jurisprudence
+async function searchRealJurisprudence(
+  query: string,
+  area?: string,
+  limit = 5,
+  caseText?: string
+): Promise<any[]> {
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+    const response = await fetch(`${supabaseUrl}/functions/v1/legal-search`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${supabaseKey}`,
+        "Content-Type": "application/json",
+        "apikey": supabaseKey,
+      },
+      body: JSON.stringify({ query, area, limit, includeSimilar: !!caseText, caseText }),
+    });
+
+    if (!response.ok) {
+      console.warn("[training-ai] Legal search failed:", response.status);
+      return [];
+    }
+
+    const data = await response.json();
+    return [...(data.results || []), ...(data.similarCases || [])];
+  } catch (e) {
+    console.warn("[training-ai] Legal search error:", e);
+    return [];
+  }
+}
+
+// Format jurisprudence for prompt injection
+function formatJurisprudenceForPrompt(cases: any[]): string {
+  if (!cases.length) return "Nenhuma jurisprudência encontrada nas bases oficiais.";
+
+  return cases
+    .slice(0, 5)
+    .map((c, i) => {
+      const partes = [
+        `${i + 1}. ${c.tribunal} — ${c.numero}`,
+        `   Relator: ${c.relator || "Não informado"}`,
+        `   Data: ${c.data || "Não informada"}`,
+        `   Ementa: ${c.ementa || "Não disponível"}`,
+        `   Área: ${c.area}`,
+        c.url ? `   Fonte: ${c.url}` : "",
+      ].filter(Boolean).join("\n");
+      return partes;
+    })
+    .join("\n\n");
+}
+
 // Wrapper: always specify model to force Emergent routing (Zen unreliable for long prompts)
 function aiChat(opts: Parameters<typeof chatCompletion>[0]) {
   return chatCompletion({ ...opts, model: opts.model || "gpt-4o-mini" });
@@ -650,13 +704,24 @@ PERSONALIZAÇÃO OBRIGATÓRIA:
 Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas ético.`;
 
 } else if (action === "generate_lawyer_response") {
-      // Apenas gera a resposta do advogado/juiz production para referência (OTIMIZADO: uma única chamada)
+      // Busca jurisprudência real antes de gerar a resposta
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
       const issuesList = Array.isArray(caseData?.key_issues) ? caseData.key_issues.join("; ") : (caseData?.key_issues || "N/A");
       const clientName = caseData?.parties?.split(" vs")[0]?.trim() || "Cliente";
       const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT_OPTIMIZED : JUDGE_PRODUCTION_PROMPT;
 
-      const msgUser = `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nCLIENTE: ${clientName}\n\nResponda ao cliente como ${mode === "lawyer" ? "advogado" : "juiz"}, aplicando estratégias de atendimento. Use o nome do cliente, seja empático e fundamentado. Máximo 400 palavras.\n\nIMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno. Auto-revise artigos e jurisprudência antes de enviar.`;
+      // Build search query from case data
+      const searchQuery = [
+        caseData?.title,
+        ...(caseData?.key_issues || []),
+        area,
+      ].filter(Boolean).join(" ");
+
+      console.log("[training-ai] Searching real jurisprudence for:", searchQuery);
+      const realCases = await searchRealJurisprudence(searchQuery, area, 5);
+      const jurisprudenceText = formatJurisprudenceForPrompt(realCases);
+
+      const msgUser = `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nJURISPRUDÊNCIA REAL ENCONTRADA:\n${jurisprudenceText}\n\nCLIENTE: ${clientName}\n\nResponda ao cliente como ${mode === "lawyer" ? "advogado" : "juiz"}, aplicando estratégias de atendimento. Use o nome do cliente, seja empático e fundamentado. Cite a jurisprudência real acima quando pertinente. Máximo 400 palavras.\n\nIMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno. Use APENAS jurisprudência confirmada nas bases oficiais.`;
       const lawyerMessages = [
         { role: "system" as const, content: `${lawyerPrompt}\n\n${STRATEGIES_CONTEXT}` },
         { role: "user" as const, content: msgUser },
@@ -673,7 +738,7 @@ Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas é
         : "Erro ao gerar resposta.";
 
       return new Response(
-        JSON.stringify({ response, provider: lawyerResult.provider || "fallback" }),
+        JSON.stringify({ response, provider: lawyerResult.provider || "fallback", jurisprudenceUsed: realCases.length }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     } else if (action === "evaluate") {
@@ -681,11 +746,22 @@ Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas é
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
       const issuesList = Array.isArray(caseData?.key_issues) ? caseData.key_issues.join("; ") : (caseData?.key_issues || "N/A");
 
+      // Busca jurisprudência real para enriquecer a avaliação
+      const searchQuery = [
+        caseData?.title,
+        ...(caseData?.key_issues || []),
+        area,
+      ].filter(Boolean).join(" ");
+
+      console.log("[training-ai] Searching real jurisprudence for evaluation:", searchQuery);
+      const realCases = await searchRealJurisprudence(searchQuery, area, 5);
+      const jurisprudenceText = formatJurisprudenceForPrompt(realCases);
+
       // 1+2. Geração e avaliação em PARALELO (reduz latência pela metade)
       const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT : JUDGE_PRODUCTION_PROMPT;
       const lawyerMessages = [
         { role: "system" as const, content: `${lawyerPrompt}\n\n${STRATEGIES_CONTEXT}` },
-        { role: "user" as const, content: `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nResponda ao cliente como advogado. Máximo 400 palavras.` },
+        { role: "user" as const, content: `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nJURISPRUDÊNCIA REAL DE REFERÊNCIA:\n${jurisprudenceText}\n\nResponda ao cliente como advogado. Máximo 400 palavras.` },
       ];
 
       // Gera resposta do advogado em paralelo com a avaliação
@@ -698,11 +774,14 @@ CASO:\n${JSON.stringify(caseData, null, 2)}
 LEIS APLICÁVEIS AO CASO: ${lawList}
 QUESTÕES JURÍDICAS CENTRAIS: ${issuesList}
 
+JURISPRUDÊNCIA REAL PARA COMPARAÇÃO:\n${jurisprudenceText}
+
 ARGUMENTAÇÃO DO PROFISSIONAL:
 ${userResponse}
 
 INSTRUÇÕES DE AVALIAÇÃO:
-- Score deve ser RIGOROSO: respostas genéricas sem artigos específicos devem receber abaixo de 50`;
+- Score deve ser RIGOROSO: respostas genéricas sem artigos específicos devem receber abaixo de 50
+- Compare com a jurisprudência real acima — penalize invenções ou citações incorretas`;
       const evalPromise = aiChat({
         messages: [{ role: "system", content: evalSystemPrompt }, { role: "user", content: evalUserContent }],
         temperature: 0.3, maxTokens: 1500,
@@ -722,12 +801,27 @@ INSTRUÇÕES DE AVALIAÇÃO:
       systemPrompt = EVALUATE_AND_CORRECT_PROMPT;
       const modeLabel = mode === "lawyer" ? "ADVOCACIA" : "JULGAMENTO";
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
+
+      // Busca jurisprudência real para correção fundamentada
+      const searchQuery = [
+        caseData?.title,
+        ...(caseData?.key_issues || []),
+        area,
+      ].filter(Boolean).join(" ");
+
+      console.log("[training-ai] Searching real jurisprudence for correction:", searchQuery);
+      const realCases = await searchRealJurisprudence(searchQuery, area, 5);
+      const jurisprudenceText = formatJurisprudenceForPrompt(realCases);
+
       userContent = `Profissional no modo ${modeLabel}. Score obtido: ${score}/100.
 
 CASO:
 ${JSON.stringify(caseData, null, 2)}
 
 LEIS APLICÁVEIS: ${lawList}
+
+JURISPRUDÊNCIA REAL DE REFERÊNCIA:
+${jurisprudenceText}
 
 RESPOSTA ORIGINAL DO PROFISSIONAL:
 ${userResponse}
@@ -739,9 +833,10 @@ AVALIAÇÃO DETALHADA:
 - Sugestão: ${evaluation?.suggested_improvement || "N/A"}
 
 REESCREVA a resposta como documento profissional pronto para protocolo.
-Adicione os artigos de lei e jurisprudência que faltam.
+Adicione os artigos de lei e jurisprudência real acima que faltam.
 Mantenha os pontos fortes. Corrija os fracos.
-Mínimo 300 palavras na versão corrigida.`;
+Mínimo 300 palavras na versão corrigida.
+IMPORTANTE: Use APENAS a jurisprudência real acima — não invente precedentes.`;
     } else if (action === "improve_judge_sentence") {
       // Full PROTOCOLO DE INTEGRIDADE JURÍDICA E HERMENÊUTICA CRÍTICA v8.0 for JuizVirtual
       systemPrompt = `SYSTEM PROMPT — PROTOCOLO DE INTEGRIDADE JURÍDICA E HERMENÊUTICA CRÍTICA v8.0
