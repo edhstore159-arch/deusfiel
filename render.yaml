@@ -25,6 +25,7 @@ services:
         sync: false
       - key: VITE_NEMOTRON_API_KEY
         sync: false
+        value: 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
       - key: VITE_ZAI_API_KEY
         sync: false
       - key: VITE_ZEN_API_KEY
