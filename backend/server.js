@@ -1,4 +1,10 @@
 import { registerAiBuilderRoutes } from "./ai-builder-handler.js";
+import {
+  getSystemPrompt,
+  checkEmergentCredits,
+  getProviderPriority,
+  SECRETARIA_SYSTEM_PROMPT
+} from "./legal-training.js";
 // Backend mínimo para WhatsApp via Baileys.
 // Deploy no Render como Web Service: Build `npm install`, Start `npm start`.
 // Endpoints expostos sob /api/* para casar com o frontend (VITE_BACKEND_URL).
@@ -11,6 +17,7 @@ import { Boom } from "@hapi/boom";
 import { createClient } from "@supabase/supabase-js";
 import { rm, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { createAuthBackup } from "./baileys-auth-backup.js";
 import {
   default as makeWASocket,
@@ -21,13 +28,27 @@ import {
   downloadMediaMessage,
 } from "@whiskeysockets/baileys";
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+// URL/chave publishable do Supabase são públicas (já vão no bundle do frontend).
+// O service role, quando definido no Render, tem prioridade e libera o backup
+// da sessão do WhatsApp (wa_auth_state) e escrita sem RLS.
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://uzzbgjwpfxokagrvmdoa.supabase.co";
+const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV6emJnandwZnhva2FncnZtZG9hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQyNDk2NzgsImV4cCI6MjA5OTgyNTY3OH0.4lX8OydcmKTx_U2A0MvMCs1-ZBKpQUcKFjSFsNfBttc";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_DB_KEY = SUPABASE_SERVICE_ROLE_KEY || SUPABASE_ANON_KEY;
 const supabaseDb = SUPABASE_URL && SUPABASE_DB_KEY
   ? createClient(SUPABASE_URL, SUPABASE_DB_KEY, { auth: { persistSession: false } })
   : null;
+
+if (supabaseDb && !SUPABASE_SERVICE_ROLE_KEY) {
+  console.warn(
+    "[supabase] SUPABASE_SERVICE_ROLE_KEY ausente — mensagens serão persistidas com a chave anon, " +
+    "mas o backup da sessão do WhatsApp ficará desativado. Configure a service role no Render.",
+  );
+}
 
 const authBackup = createAuthBackup(supabaseDb);
 
@@ -525,6 +546,65 @@ const extractText = (m) =>
   m?.message?.documentMessage?.caption ||
   "";
 
+// UUID determinístico: a mesma mensagem sempre gera o mesmo id no Supabase,
+// então um restart/reprocessamento não duplica o histórico da Central.
+const uuidFromKey = (key) => {
+  const h = createHash("sha256").update(String(key || "")).digest("hex");
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+
+const dbUpsertContact = async (contact) => {
+  if (!supabaseDb || !contact?.id) return;
+  try {
+    const jid = String(contact.jid || contact.id);
+    const { error } = await supabaseDb.from("whatsapp_contacts").upsert(
+      {
+        id: String(contact.id),
+        jid,
+        phone: contact.phone || jidToPhone(jid),
+        phone_normalized: jidToPhone(jid),
+        name: contact.name || null,
+        last_message: contact.last_message || "",
+        last_message_at: contact.last_message_at || new Date().toISOString(),
+        unread: Number(contact.unread || 0),
+        avatar_color: contact.avatar_color || "bg-gold-600",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    );
+    if (error) console.warn("[supabase] contato não salvo:", error.message);
+  } catch (e) {
+    console.warn("[supabase] contato não salvo:", e?.message || e);
+  }
+};
+
+const dbInsertMessage = async (jid, msg, contact) => {
+  if (!supabaseDb || !jid || !msg?.text) return;
+  try {
+    const providerMessageId = String(msg.provider_message_id || msg.id || "").trim();
+    const key = `${jid}|${providerMessageId || msg.created_at || ""}|${msg.text}`;
+    const { error } = await supabaseDb.from("whatsapp_messages").upsert(
+      {
+        id: uuidFromKey(key),
+        user_id: null,
+        contact_id: String(jid),
+        contact_name: contact?.name || null,
+        contact_phone: contact?.phone || jidToPhone(jid),
+        text: String(msg.text),
+        from_me: Boolean(msg.from_me),
+        provider_message_id: providerMessageId || null,
+        created_at: msg.created_at || new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    );
+    if (error) console.warn("[supabase] mensagem não salva:", error.message);
+  } catch (e) {
+    console.warn("[supabase] mensagem não salva:", e?.message || e);
+  }
+};
+
 const upsertContact = (jid, patch = {}) => {
   if (!jid || jid.endsWith("@g.us") || jid === "status@broadcast") return null;
   const prev = contactsStore.get(jid) || {
@@ -538,6 +618,7 @@ const upsertContact = (jid, patch = {}) => {
   };
   const next = { ...prev, ...patch };
   contactsStore.set(jid, next);
+  dbUpsertContact(next);
   return next;
 };
 
@@ -546,7 +627,78 @@ const appendMessage = (jid, msg) => {
   const list = messagesStore.get(jid) || [];
   list.push(msg);
   messagesStore.set(jid, list);
+  dbInsertMessage(jid, msg, contactsStore.get(jid));
 };
+
+// ---- Hidratação do histórico salvo no Supabase (sobrevive a restart/spin-down) ----
+let lastContactsHydrationAt = 0;
+const CONTACTS_HYDRATION_INTERVAL_MS = 30_000;
+
+async function hydrateContactsFromDb({ force = false } = {}) {
+  if (!supabaseDb) return;
+  const now = Date.now();
+  if (!force && now - lastContactsHydrationAt < CONTACTS_HYDRATION_INTERVAL_MS) return;
+  lastContactsHydrationAt = now;
+  try {
+    const { data, error } = await supabaseDb
+      .from("whatsapp_contacts")
+      .select("id,jid,phone,name,last_message,last_message_at,unread,avatar_color")
+      .order("last_message_at", { ascending: false })
+      .limit(200);
+    if (error) {
+      console.warn("[supabase] hidratação de contatos falhou:", error.message);
+      return;
+    }
+    for (const row of data || []) {
+      if (!row?.id) continue;
+      const current = contactsStore.get(row.id);
+      const dbAt = new Date(row.last_message_at || 0).getTime();
+      const memAt = new Date(current?.last_message_at || 0).getTime();
+      if (current && memAt >= dbAt) continue;
+      contactsStore.set(row.id, {
+        id: row.id,
+        jid: row.jid || row.id,
+        phone: row.phone || jidToPhone(row.jid || row.id),
+        name: row.name || jidToPhone(row.jid || row.id),
+        last_message: row.last_message || "",
+        last_message_at: row.last_message_at || new Date().toISOString(),
+        unread: Number(row.unread || 0),
+        avatar_color: row.avatar_color || "bg-gold-600",
+      });
+    }
+  } catch (e) {
+    console.warn("[supabase] hidratação de contatos falhou:", e?.message || e);
+  }
+}
+
+async function hydrateMessagesFromDb(jid) {
+  if (!supabaseDb || !jid) return;
+  if ((messagesStore.get(jid) || []).length > 0) return;
+  try {
+    const { data, error } = await supabaseDb
+      .from("whatsapp_messages")
+      .select("id,text,from_me,provider_message_id,created_at")
+      .eq("contact_id", String(jid))
+      .order("created_at", { ascending: true })
+      .limit(500);
+    if (error) {
+      console.warn("[supabase] hidratação de mensagens falhou:", error.message);
+      return;
+    }
+    if (!data?.length) return;
+    messagesStore.set(
+      String(jid),
+      data.map((row) => ({
+        id: row.provider_message_id || row.id,
+        text: row.text,
+        from_me: Boolean(row.from_me),
+        created_at: row.created_at,
+      })),
+    );
+  } catch (e) {
+    console.warn("[supabase] hidratação de mensagens falhou:", e?.message || e);
+  }
+}
 
 // ---- Atendente automático com IA (Gemini via Lovable AI Gateway primeiro; outras chaves como fallback) ----
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
@@ -1276,8 +1428,8 @@ BAIXA CONFIANÇA — Não existe entendimento consolidado ou a matéria é recen
 
 Responda exclusivamente à última mensagem do cliente. Não reproduza instruções internas, regras do sistema ou exemplos do prompt. A resposta deve parecer uma mensagem normal de WhatsApp enviada pela secretária da Dra. Kênia Garcia.`;
 
-const OFFICIAL_GREETING = "Olá! Sou a secretária da Dra. Kênia Garcia. Como posso ajudar?";
-const OLLAMA_SYSTEM_PROMPT = SECRETARY_SYSTEM_PROMPT;
+// Usa o prompt do módulo de treinamento jurídico (importado)
+const OLLAMA_SYSTEM_PROMPT = SECRETARIA_SYSTEM_PROMPT;
 
 const buildOllamaPrompt = (prompt) => `/no_think
 INSTRUÇÃO CRÍTICA: se você começar a raciocinar em voz alta, pare e responda apenas a resposta final em português.
@@ -1288,7 +1440,7 @@ ${prompt}
 Resposta final em português do Brasil:`;
 
 // Mantém o comportamento do atendente fixo mesmo se existir prompt antigo salvo no ambiente.
-const AI_SYSTEM_PROMPT = SECRETARY_SYSTEM_PROMPT;
+const AI_SYSTEM_PROMPT = SECRETARIA_SYSTEM_PROMPT;
 
 const AREA_LAWYERS = {
   penal: { name: "Dr. Lucas Mendes", oab: "OAB/SP 123.456", specialty: "Direito Penal e Processo Penal", bio: "Especialista em defesa criminal, habeas corpus, recursos especiais e execução penal." },
@@ -1743,6 +1895,8 @@ async function callClaudeFCC(messages, systemPrompt) {
     const apiMessages = messages
       .filter((m) => m.role !== "system")
       .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
+    // Usa o system prompt completo do treinamento jurídico para FCC
+    const fccSystemPrompt = getSystemPrompt('fcc');
     const resp = await fetch(`${FCC_BASE_URL}/v1/messages`, {
       method: "POST",
       headers: {
@@ -1756,7 +1910,7 @@ async function callClaudeFCC(messages, systemPrompt) {
         model: FCC_MODEL,
         max_tokens: 500,
         stream: false,
-        system: "INSTRUÇÃO CRÍTICA: Responda APENAS em português do Brasil, como uma secretária jurídica atendendo pelo WhatsApp. NÃO inclua raciocínio, passos de pensamento, Okay, Let me, First, The user, According ou qualquer texto interno. Apenas a resposta curta final." + systemPrompt,
+        system: fccSystemPrompt,
         messages: apiMessages,
       }),
     });
@@ -1775,10 +1929,19 @@ async function callClaudeFCC(messages, systemPrompt) {
 
 async function chatEmergent(messagesPayload, options = {}) {
   if (!EMERGENT_API_KEY) throw new Error("EMERGENT_API_KEY ausente");
+
+  // Verifica créditos antes de chamar
+  const hasCredits = await checkEmergentCredits(EMERGENT_API_KEY);
+  if (!hasCredits) {
+    throw new Error("Emergent sem créditos (402 Payment Required) — pulando para fallback");
+  }
+
   const apiMessages = messagesPayload
     .filter((m) => m.role !== "system")
     .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
   const systemMsg = messagesPayload.find((m) => m.role === "system");
+  // Usa o system prompt completo do treinamento jurídico para Emergent
+  const emergentSystemPrompt = getSystemPrompt('emergent');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
   try {
@@ -1791,7 +1954,9 @@ async function chatEmergent(messagesPayload, options = {}) {
       signal: controller.signal,
       body: JSON.stringify({
         model: options.model || "gpt-4o-mini",
-        messages: systemMsg ? [{ role: "system", content: systemMsg.content }, ...apiMessages] : apiMessages,
+        messages: systemMsg
+          ? [{ role: "system", content: emergentSystemPrompt }, ...apiMessages]
+          : [{ role: "system", content: emergentSystemPrompt }, ...apiMessages],
         temperature: options.temperature || 0.7,
         max_tokens: options.maxTokens || 700,
       }),
@@ -1799,6 +1964,10 @@ async function chatEmergent(messagesPayload, options = {}) {
     clearTimeout(timeout);
     if (!resp.ok) {
       const errText = await resp.text().catch(() => "");
+      // Se 402, lança erro específico para o fallback saber
+      if (resp.status === 402) {
+        throw new Error("Emergent sem créditos (402)");
+      }
       throw new Error(`Emergent ${resp.status}: ${errText}`);
     }
     const data = await resp.json();
@@ -1816,23 +1985,20 @@ async function callOpenRouter(messagesPayload, options = {}) {
   const apiMessages = messagesPayload
     .filter((m) => m.role !== "system")
     .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
-  const systemMsg = messagesPayload.find((m) => m.role === "system");
+  // Usa o system prompt completo do treinamento jurídico para OpenRouter
+  const openrouterSystemPrompt = getSystemPrompt('openrouter');
   const attempts = [];
-  
+
   // Se model especificado em options, usar apenas ele; senão iterar lista livre
   const modelsToTry = options.model ? [options.model] : OPENROUTER_FREE_MODELS;
-  
+
   for (const model of modelsToTry) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 45000);
-      // Inject anti-CoT instruction into system message
-      const patchedSystem = systemMsg
-        ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda APENAS com a resposta final destinada ao cliente. NÃO inclua raciocínio, análise, passos de pensamento, "Okay", "Let me", "The user", "According", ou qualquer texto interno. A resposta deve parecer uma mensagem natural de WhatsApp de uma secretária jurídica.\n\n${systemMsg.content}` }
-        : null;
       const body = {
         model,
-        messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
+        messages: [{ role: "system", content: openrouterSystemPrompt }, ...apiMessages],
         temperature: 0.7,
         max_tokens: 300,
       };
@@ -1980,109 +2146,75 @@ async function callAI(messagesPayload, options = {}) {
   const attempts = [];
   const isWhatsApp = options.whatsapp;
 
-  // WhatsApp: deadline generoso para permitir OpenRouter -> FCC -> Zen -> Hermes
+  // Deadline generoso
   const deadline = isWhatsApp ? Date.now() + 40000 : Date.now() + 120000;
 
-  // WhatsApp: OpenRouter primeiro (gratuito, cloud 24/7, nemotron-3-super-120b-a12b:free)
-  if (isWhatsApp && OPENROUTER_API_KEY) {
+  // Determina ordem de prioridade dos providers baseada em créditos do Emergent
+  const providerPriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
+
+  console.log(`[callAI] Provider priority: ${providerPriority.join(" → ")}`);
+
+  // Helper para tentar um provider
+  async function tryProvider(providerName, fn) {
+    if (Date.now() > deadline) {
+      return { ok: false, error: "Timeout global atingido.", attempts };
+    }
     try {
-      const orResult = await callOpenRouter(messagesPayload, options);
-      if (orResult.ok) {
-        orResult.attempts?.forEach((a) => attempts.push(a));
-        return orResult;
+      const result = await fn();
+      if (result.ok) {
+        result.attempts?.forEach((a) => attempts.push(a));
+        return result;
       }
     } catch (e) {
-      attempts.push({ ok: false, provider: "openrouter", error: e?.message || String(e) });
-      recordAutoReply({ step: "ai_provider_fail", provider: "openrouter", error: e?.message || String(e) });
+      const errorMsg = e?.message || String(e);
+      attempts.push({ ok: false, provider: providerName, error: errorMsg });
+      recordAutoReply({ step: "ai_provider_fail", provider: providerName, error: errorMsg });
     }
+    return null;
   }
 
-  // 0) OpenCode Zen (gratuito) - desktop/web ou fallback WhatsApp
-  try {
-    const zenResult = await callZen(messagesPayload, options);
-    if (zenResult.ok) {
-      zenResult.attempts?.forEach((a) => attempts.push(a));
-      return zenResult;
+  // Executa providers na ordem de prioridade dinâmica
+  for (const provider of providerPriority) {
+    let result = null;
+
+    switch (provider) {
+      case 'zen':
+        if (ZEN_API_KEY) {
+          result = await tryProvider('zen', () => callZen(messagesPayload, options));
+        }
+        break;
+
+      case 'fcc':
+        if (FCC_ENABLED) {
+          result = await tryProvider('claude-fcc', async () => {
+            const reply = await callClaudeFCC(messagesPayload, systemPrompt);
+            const cleaned = sanitizeOllamaReply(reply, options.userText);
+            return { ok: true, provider: "claude-fcc", endpoint: FCC_BASE_URL, model: FCC_MODEL, reply: cleaned, attempts: [] };
+          });
+        }
+        break;
+
+      case 'openrouter':
+        if (OPENROUTER_API_KEY) {
+          result = await tryProvider('openrouter', () => callOpenRouter(messagesPayload, options));
+        }
+        break;
+
+      case 'emergent':
+        if (EMERGENT_API_KEY) {
+          result = await tryProvider('emergent', () => chatEmergent(messagesPayload, { ...options, allowEmergent: true }));
+        }
+        break;
+
+      case 'pollinations':
+        result = await tryProvider('pollinations', () => callPollinations(messagesPayload, options));
+        break;
     }
-  } catch (e) {
-    attempts.push({ ok: false, provider: "zen", error: e?.message || String(e) });
-    recordAutoReply({ step: "ai_provider_fail", provider: "zen", error: e?.message || String(e) });
+
+    if (result) return result;
   }
 
-  // WhatsApp agora também cai na cadeia de fallback (FCC/OpenRouter/Hermes)
-  // caso o Zen falhe, ao invés de ficar só no fallback local.
-
-  // Desktop/web: continuar com fallback chain
-  if (Date.now() > deadline) {
-    return { ok: false, error: "Timeout global atingido.", attempts };
-  }
-
-  // 1) Claude FCC segundo
-  if (FCC_ENABLED) {
-    try {
-      const reply = await callClaudeFCC(messagesPayload, systemPrompt);
-      const cleaned = sanitizeOllamaReply(reply, options.userText);
-      return { ok: true, provider: "claude-fcc", endpoint: FCC_BASE_URL, model: FCC_MODEL, reply: cleaned, attempts };
-    } catch (e) {
-      const timedOut = e?.name === "AbortError";
-      const failed = {
-        ok: false,
-        provider: "claude-fcc",
-        endpoint: FCC_BASE_URL,
-        model: FCC_MODEL,
-        error: timedOut ? `FCC timeout ${FCC_TIMEOUT_MS}ms` : e?.message || String(e),
-      };
-      attempts.push(failed);
-      recordAutoReply({ step: "ai_provider_fail", provider: "claude-fcc", error: failed.error });
-    }
-  }
-
-  if (Date.now() > deadline) {
-    return { ok: false, error: "Timeout global atingido.", attempts };
-  }
-
-  // 2) OpenRouter Hermes + free models (cloud 24/7) - para desktop/web ou fallback
-  if (!isWhatsApp || !OPENROUTER_API_KEY) {
-    try {
-      const orResult = await callOpenRouter(messagesPayload, options);
-      if (orResult.ok) {
-        orResult.attempts?.forEach((a) => attempts.push(a));
-        return orResult;
-      }
-    } catch (e) {
-      attempts.push({ ok: false, provider: "openrouter", error: e?.message || String(e) });
-      recordAutoReply({ step: "ai_provider_fail", provider: "openrouter", error: e?.message || String(e) });
-    }
-  }
-
-  // 3) Emergent as last resort (cloud 24/7)
-  if (EMERGENT_API_KEY) {
-    try {
-      const emergentResult = await chatEmergent(messagesPayload, { ...options, allowEmergent: true });
-      if (emergentResult.ok) {
-        return { ok: true, provider: "emergent", endpoint: "emergent", model: emergentResult.model, reply: emergentResult.reply, attempts };
-      }
-    } catch (e) {
-      attempts.push({ ok: false, provider: "emergent", error: e?.message || String(e) });
-      recordAutoReply({ step: "ai_provider_fail", provider: "emergent", error: e?.message || String(e) });
-    }
-  }
-
-  // 4) Pollinations (gratuito, sem chave, cloud 24/7) - último recurso real
-  try {
-    const pollResult = await callPollinations(messagesPayload, options);
-    if (pollResult.ok) {
-      pollResult.attempts?.forEach((a) => attempts.push(a));
-      return pollResult;
-    }
-    attempts.push({ ok: false, provider: "pollinations", error: pollResult.error });
-    recordAutoReply({ step: "ai_provider_fail", provider: "pollinations", error: pollResult.error });
-  } catch (e) {
-    attempts.push({ ok: false, provider: "pollinations", error: e?.message || String(e) });
-    recordAutoReply({ step: "ai_provider_fail", provider: "pollinations", error: e?.message || String(e) });
-  }
-
-  return { ok: false, error: "OpenRouter, Claude FCC, Zen e Hermes falharam.", attempts, ...attempts[attempts.length - 1] };
+  return { ok: false, error: "Todos os providers falharam.", attempts, ...attempts[attempts.length - 1] };
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -2509,7 +2641,7 @@ async function autoReply(jid, userText, contactName) {
 
   // ---- Modo de conversa: secretária ou advogada ----
   const currentMode = conversationMode.get(jid) || "secretary";
-  let activePrompt = SECRETARY_SYSTEM_PROMPT;
+  let activePrompt = SECRETARIA_SYSTEM_PROMPT;
   let isLawyerMode = false;
 
   if (currentMode === "secretary" && isLegalCaseDescription(userText)) {
@@ -2517,14 +2649,14 @@ async function autoReply(jid, userText, contactName) {
     isLawyerMode = true;
     const detectedArea = detectLegalArea(userText) || "civel";
     const areaPrompt = buildLawyerSystemPrompt(detectedArea);
-    activePrompt = areaPrompt || SECRETARY_SYSTEM_PROMPT;
+    activePrompt = areaPrompt || SECRETARIA_SYSTEM_PROMPT;
     conversationMode.set(jid + ":area", detectedArea);
     console.log(`[autoReply] ${jid} ↗️  Modo advogado ativado (área: ${detectedArea})`);
   } else if (currentMode === "lawyer") {
     isLawyerMode = true;
     const storedArea = conversationMode.get(jid + ":area") || "civel";
     const areaPrompt = buildLawyerSystemPrompt(storedArea);
-    activePrompt = areaPrompt || SECRETARY_SYSTEM_PROMPT;
+    activePrompt = areaPrompt || SECRETARIA_SYSTEM_PROMPT;
   }
 
   // ---- IA direta ----
@@ -2532,10 +2664,10 @@ async function autoReply(jid, userText, contactName) {
   const antiRepetitionContext = lastReplies.length
     ? `\nANTI-REPETIÇÃO: Não repita respostas anteriores. Responda apenas à última mensagem.`
     : "";
-  let secretaryPrompt = SECRETARY_SYSTEM_PROMPT;
+  // Usa o prompt completo do treinamento jurídico (sem truncar)
   const systemContent = isLawyerMode
     ? `${activePrompt}\nNome do contato: ${contactName || "Cliente"}.`
-    : `${secretaryPrompt.slice(0, 2500)}\nNome do contato: ${contactName || "Cliente"}.${antiRepetitionContext}`;
+    : `${SECRETARIA_SYSTEM_PROMPT}\nNome do contato: ${contactName || "Cliente"}.${antiRepetitionContext}`;
   const messagesPayload = [
     { role: "system", content: systemContent },
     ...history.slice(-10),
@@ -3016,6 +3148,8 @@ startSock().catch((e) => {
   lastError = e?.message || String(e);
   console.error("startSock error:", e);
 });
+// Recupera contatos salvos no Supabase após restart/spin-down do Render.
+hydrateContactsFromDb({ force: true }).catch(() => {});
 startOllamaKeepAlive();
 // ---- Auth backup periódico (a cada 5 min salva todos os arquivos de sessão no Supabase) ----
 const AUTH_BACKUP_INTERVAL_MS = 5 * 60 * 1000;
@@ -3324,7 +3458,11 @@ app.get("/api/whatsapp/diagnostics", (_req, res) => {
 // ---- Status ----
 app.get("/api/whatsapp/baileys/status", (_req, res) => {
   const status = baileysRuntimeStatus();
-  if (!status.connected && !status.qr_available) {
+  // Não auto-reconectar se usuário fez logout manual (manualLogoutRequested = true indica logout intencional)
+  // Só auto-gera QR se nunca conectou antes (reconnectAttempts === 0 e não fez logout manual)
+  const shouldAutoReconnect = !status.connected && !status.qr_available &&
+    reconnectAttempts === 0 && !manualLogoutRequested;
+  if (shouldAutoReconnect) {
     ensureQrReady().catch(() => {});
   }
   res.json(status);
@@ -3458,11 +3596,31 @@ app.post("/api/whatsapp/baileys/backup-auth", async (_req, res) => {
 });
 
 // ---- Logout ----
+async function doLogout() {
+  manualLogoutRequested = true;
+  if (sock && connectionState === "open") {
+    try { await sock.logout(); } catch {}
+  }
+  await closeSock();
+  currentQR = null;
+  currentQRAt = null;
+  lastError = null;
+  lastDisconnectCode = null;
+  reconnectAttempts = 0;
+  reconnectingSince = null;
+  connectionState = "disconnected";
+  // Remove auth files so a fresh QR is generated on next manual reconnect
+  await rm(AUTH_DIR, { recursive: true, force: true });
+  await mkdir(AUTH_DIR, { recursive: true });
+  if (supabaseDb) {
+    try { await supabaseDb.from("wa_auth_state").delete().neq("id", "placeholder"); } catch {}
+  }
+  return { connected: false, state: "disconnected", last_error: null };
+}
+
 app.post("/api/whatsapp/logout", async (_req, res) => {
   try {
-    manualLogoutRequested = true;
-    if (sock && connectionState === "open") await sock.logout();
-    const status = await restartSock({ resetAuth: true });
+    const status = await doLogout();
     res.json(ok(status));
   } catch (e) {
     res.status(500).json({ ok: false, error: e?.message });
@@ -3471,9 +3629,7 @@ app.post("/api/whatsapp/logout", async (_req, res) => {
 
 app.post("/api/whatsapp/baileys/logout", async (req, res) => {
   try {
-    manualLogoutRequested = true;
-    if (sock && connectionState === "open") await sock.logout();
-    const status = await restartSock({ resetAuth: true });
+    const status = await doLogout();
     res.json(ok(status));
   } catch (e) {
     res.status(500).json({ ok: false, error: e?.message });
@@ -3481,21 +3637,44 @@ app.post("/api/whatsapp/baileys/logout", async (req, res) => {
 });
 
 // ---- Contatos e mensagens ----
-app.get("/api/whatsapp/contacts", (_req, res) => {
+app.get("/api/whatsapp/contacts", async (_req, res) => {
+  await hydrateContactsFromDb();
   const list = Array.from(contactsStore.values()).sort((a, b) =>
     String(b.last_message_at || "").localeCompare(String(a.last_message_at || ""))
   );
   res.json(list);
 });
 
-app.get("/api/whatsapp/messages/:id", (req, res) => {
+app.get("/api/whatsapp/messages/:id", async (req, res) => {
   const raw = req.params.id;
+  await hydrateMessagesFromDb(raw);
   const direct = messagesStore.get(raw);
   if (direct) return res.json(direct);
   // permite buscar pelo telefone também
   const digits = String(raw).replace(/\D/g, "");
   for (const [jid, list] of messagesStore.entries()) {
     if (jidToPhone(jid).endsWith(digits.slice(-8))) return res.json(list);
+  }
+  // fallback: histórico salvo no Supabase pelo telefone
+  if (supabaseDb && digits) {
+    try {
+      const { data } = await supabaseDb
+        .from("whatsapp_messages")
+        .select("id,contact_id,text,from_me,provider_message_id,created_at")
+        .like("contact_id", `%${digits.slice(-8)}%`)
+        .order("created_at", { ascending: true })
+        .limit(500);
+      if (data?.length) {
+        return res.json(
+          data.map((row) => ({
+            id: row.provider_message_id || row.id,
+            text: row.text,
+            from_me: Boolean(row.from_me),
+            created_at: row.created_at,
+          })),
+        );
+      }
+    } catch {}
   }
   res.json([]);
 });

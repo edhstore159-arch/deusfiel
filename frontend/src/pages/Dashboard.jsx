@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
-import { Search, Send, Phone, MoreVertical, Bot, Sparkles, Paperclip, Mail, MessageSquare, FileText, Flame, Tag, Calendar, AlertTriangle, Trash2 } from "lucide-react";
+import { Search, Send, Phone, MoreVertical, Bot, Sparkles, Paperclip, Mail, MessageSquare, FileText, Flame, Tag, Calendar, AlertTriangle, Trash2, WifiOff, Wifi, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 const URG_COLORS = {
@@ -31,6 +31,7 @@ export default function Dashboard() {
   ]);
   const [aiThinking, setAiThinking] = useState(false);
   const [search, setSearch] = useState("");
+  const [whatsappStatus, setWhatsappStatus] = useState(null);
   const aiBoxRef = useRef(null);
 
   useEffect(() => {
@@ -48,6 +49,21 @@ export default function Dashboard() {
   useEffect(() => {
     if (aiBoxRef.current) aiBoxRef.current.scrollTop = aiBoxRef.current.scrollHeight;
   }, [aiMessages]);
+
+  // Poll WhatsApp connection status every 3s
+  useEffect(() => {
+    const pollStatus = async () => {
+      try {
+        const { data } = await api.get("/whatsapp/baileys/status");
+        setWhatsappStatus(data);
+      } catch (e) {
+        setWhatsappStatus({ ok: false, connected: false, state: "offline", error: "Falha ao consultar status" });
+      }
+    };
+    pollStatus();
+    const t = setInterval(pollStatus, 3000);
+    return () => clearInterval(t);
+  }, []);
 
   // Auto-refresh every 3s — fast enough to feel real-time
   useEffect(() => {
@@ -187,6 +203,36 @@ export default function Dashboard() {
 
   const initials = (name) => name.split(" ").map(s => s[0]).slice(0, 2).join("").toUpperCase();
 
+  // Render WhatsApp status badge
+  const renderWhatsAppBadge = () => {
+    if (!whatsappStatus) {
+      return (
+        <Badge className="bg-nude-50 text-nude-700 hover:bg-nude-50 border border-nude-200 gap-1.5 px-3 py-1.5 rounded-full font-medium">
+          <Loader2 className="w-3 h-3 animate-spin" /> Verificando status...
+        </Badge>
+      );
+    }
+    if (whatsappStatus.connected) {
+      return (
+        <Badge className="bg-green-50 text-green-700 hover:bg-green-50 border border-green-200 gap-1.5 px-3 py-1.5 rounded-full font-medium">
+          <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse-soft"></span> WhatsApp conectado
+        </Badge>
+      );
+    }
+    if (whatsappStatus.state === "connecting") {
+      return (
+        <Badge className="bg-gold-50 text-gold-700 hover:bg-gold-50 border border-gold-200 gap-1.5 px-3 py-1.5 rounded-full font-medium">
+          <Loader2 className="w-3 h-3 animate-spin" /> WhatsApp conectando...
+        </Badge>
+      );
+    }
+    return (
+      <Badge className="bg-rose-50 text-rose-700 hover:bg-rose-50 border border-rose-200 gap-1.5 px-3 py-1.5 rounded-full font-medium">
+        <WifiOff className="w-3 h-3" /> WhatsApp desconectado
+      </Badge>
+    );
+  };
+
   return (
     <div className="h-screen flex flex-col bg-background" data-testid="dashboard-page">
       {/* Header */}
@@ -196,9 +242,7 @@ export default function Dashboard() {
           <h1 className="font-serif text-3xl text-nude-900 mt-1 tracking-tight">Central de Mensagens</h1>
         </div>
         <div className="flex items-center gap-3">
-          <Badge className="bg-gold-50 text-gold-700 hover:bg-gold-50 border border-gold-200 gap-1.5 px-3 py-1.5 rounded-full font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-gold-500 animate-pulse-soft" /> WhatsApp conectado
-          </Badge>
+          {renderWhatsAppBadge()}
         </div>
       </div>
 

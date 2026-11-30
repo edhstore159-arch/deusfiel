@@ -1,26 +1,38 @@
 services:
+  # Backend Node/Express com Baileys embutido (QR + mensagens + bot).
+  # É o serviço que o frontend chama em VITE_BACKEND_URL.
   - type: web
     name: backend-gygy
-    runtime: python
+    runtime: node
     plan: starter
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    buildCommand: npm ci
+    startCommand: node server.js
     healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
-      - key: MONGO_URL
-        sync: false
-      - key: DB_NAME
-        value: espirito_santo
-      - key: JWT_SECRET
-        sync: false
+      - key: NODE_VERSION
+        value: "22"
       - key: SUPABASE_URL
         value: https://uzzbgjwpfxokagrvmdoa.supabase.co
-      - key: SUPABASE_ANON_KEY
+      # Necessário para o backup/restore da sessão do WhatsApp (wa_auth_state).
+      # Configure no dashboard (Environment) — nunca commite essa chave.
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ZEN_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: EMERGENT_API_KEY
         sync: false
-      - key: EMERGENT_LLM_KEY
-        sync: false
       - key: BAILEYS_INTERNAL_TOKEN
         value: legalflow-baileys-2026
+      # O Baileys roda embutido neste serviço; não spawnar sidecar extra.
+      - key: RENDER_DISABLE_BAILEYS_SPAWN
+        value: "true"
+      - key: AUTH_DIR
+        value: /opt/render/project/src/auth_info
+    disk:
+      name: wa-auth
+      mountPath: /opt/render/project/src/auth_info
+      sizeGB: 1

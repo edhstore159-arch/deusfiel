@@ -9,11 +9,18 @@ const readBaileysInstance = () => {
   try { return (localStorage.getItem("kenia:baileys-instance") || "").trim(); } catch { return ""; }
 };
 const DEFAULT_BACKEND = "https://backend-gygy.onrender.com";
-const DEAD_BACKENDS = new Set(["https://deusfiel-backend.onrender.com"]);
+// Serviços antigos que foram removidos do Render. Se a URL salva no navegador
+// ou a env de build apontar para eles, caímos no backend atual (evita o 404).
+const DEAD_BACKENDS = new Set([
+  "https://deusfiel-backend.onrender.com",
+  "https://deusfiel-baileys.onrender.com",
+  "https://deusfiel.onrender.com",
+]);
 const configuredBackend = (readBackendOverride() || import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
 const BACKEND_URL = (DEAD_BACKENDS.has(configuredBackend) ? DEFAULT_BACKEND : configuredBackend || DEFAULT_BACKEND).replace(/\/$/, "");
 // Baileys pode rodar em um serviço separado do backend principal.
-const BAILEYS_URL = (readBackendOverride() || import.meta.env.VITE_BAILEYS_URL || configuredBackend || DEFAULT_BACKEND).trim().replace(/\/$/, "");
+const rawBaileysUrl = (readBackendOverride() || import.meta.env.VITE_BAILEYS_URL || configuredBackend || DEFAULT_BACKEND).trim().replace(/\/$/, "");
+const BAILEYS_URL = DEAD_BACKENDS.has(rawBaileysUrl) ? BACKEND_URL : rawBaileysUrl;
 const BAILEYS_TOKEN = (import.meta.env.VITE_BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026").trim();
 export { BACKEND_URL };
 export const HAS_BACKEND = Boolean(BACKEND_URL);
