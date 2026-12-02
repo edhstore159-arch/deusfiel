@@ -818,10 +818,10 @@ async def chat_message(payload: ChatMessageIn):
         "created_at": now_iso(),
     })
 
-    # Carrega historico (ultimas 16 msgs) para dar contexto
+    # Carrega historico (ultimas 10 msgs) para dar contexto -- reduzido para performance
     history = await db.chat_messages.find(
         {"session_id": session_id}, {"_id": 0}
-    ).sort("created_at", 1).to_list(60)
+    ).sort("created_at", 1).to_list(10)
 
     # Formata historico de conversa para o prompt
     history_block = ""
@@ -917,6 +917,9 @@ async def chat_message(payload: ChatMessageIn):
     if response:
         response = _truncate_response(response)
         response = _remove_ou_tecnico(response)
+        # Se a resposta ficou vazia depois de processar 'ou', use mensagem original ou fallback
+        if not response.strip():
+            response = (payload.message or "Como posso ajudar?").strip()
         words = response.split()
         if len(words) > 30:
             response = " ".join(words[:30]) + "..."
@@ -928,20 +931,21 @@ async def chat_message(payload: ChatMessageIn):
 
     # Pos-processamento: gera AUDIO via OpenAI TTS (voz nova/fable)
     audio_b64 = None
+    tts_text = response or "Como posso ajudar?"
     if payload.want_audio:
         try:
             tts = OpenAITextToSpeech(api_key=EMERGENT_LLM_KEY)
             audio_bytes = await tts.generate_speech(
-                text=response[:4000], model="tts-1",
+                text=tts_text[:4000], model="tts-1",
                 voice=(payload.voice or "nova"), response_format="mp3",
             )
             audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
         except Exception:
             log.exception("TTS gen failed")
 
-    # Analise estruturada do caso (acertividade + qualificacao)
+    # Analise estruturada do caso (acertividade + qualificacao) -- apenas quando houver mensagens suficientes
     analysis = None
-    if payload.return_analysis:
+    if payload.return_analysis and len(history) >= 2:
         try:
             analysis = await _analyze_case_session(session_id, history + [
                 {"role": "user", "content": msg},
