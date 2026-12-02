@@ -2584,9 +2584,11 @@ function parseAppointmentBlock(text) {
 
 async function autoReply(jid, userText, contactName) {
   recordAutoReply({ step: "trigger", jid, userText: String(userText || "").slice(0, 200), hasOpenAI: Boolean(OPENAI_API_KEY), hasEmergent: Boolean(EMERGENT_API_KEY), hasLovable: Boolean(LOVABLE_API_KEY), botEnabled: whatsappConfig.bot_enabled, connectionState });
-  if (!sock || connectionState !== "open") {
-    recordAutoReply({ step: "skip_socket", jid, connectionState });
-    return;
+
+  // Generate reply even if socket is temporarily disconnected, queue for later delivery
+  const socketAvailable = sock && connectionState === "open";
+  if (!socketAvailable) {
+    recordAutoReply({ step: "socket_unavailable", jid, connectionState, willQueue: true });
   }
   const [history] = await Promise.all([
     loadPersistedAiHistory(jid),
@@ -2725,13 +2727,20 @@ async function autoReply(jid, userText, contactName) {
     conversationMode.delete(jid + ":area");
   }
 
-  try {
-    const sent = await sendBotText(jid, reply, { source: usedFallback ? "local_fallback" : result.provider });
-    recordAutoReply({ step: "sent", jid, attempt: sent.attempt, provider: usedFallback ? "local_fallback" : result.provider, model: result.model || null, reply: reply.slice(0, 200) });
-    if (shouldScheduleWaitFollowUp(reply)) scheduleWaitFollowUp(jid, contactName);
-  } catch (e) {
-    queueAutoReply(jid, reply, { source: usedFallback ? "local_fallback" : result.provider, reason: e?.message || String(e) });
-    recordAutoReply({ step: "send_queued_after_fail", jid, error: e?.message || String(e) });
+  const socketAvailable = sock && connectionState === "open";
+  if (socketAvailable) {
+    try {
+      const sent = await sendBotText(jid, reply, { source: usedFallback ? "local_fallback" : result.provider });
+      recordAutoReply({ step: "sent", jid, attempt: sent.attempt, provider: usedFallback ? "local_fallback" : result.provider, model: result.model || null, reply: reply.slice(0, 200) });
+      if (shouldScheduleWaitFollowUp(reply)) scheduleWaitFollowUp(jid, contactName);
+    } catch (e) {
+      queueAutoReply(jid, reply, { source: usedFallback ? "local_fallback" : result.provider, reason: e?.message || String(e) });
+      recordAutoReply({ step: "send_queued_after_fail", jid, error: e?.message || String(e) });
+    }
+  } else {
+    // Queue for later delivery when connection is restored
+    queueAutoReply(jid, reply, { source: usedFallback ? "local_fallback" : result.provider, reason: "socket_unavailable", queuedAt: new Date().toISOString() });
+    recordAutoReply({ step: "queued_offline", jid, reply: reply.slice(0, 200) });
   }
 }
 
@@ -2917,6 +2926,14 @@ async function startSock() {
           }
         } catch {}
       }, 25000);
+
+      // Process auto-reply queue every 30s as backup
+      if (globalThis.__waQueueProcessor) clearInterval(globalThis.__waQueueProcessor);
+      globalThis.__waQueueProcessor = setInterval(() => {
+        if (sock && connectionState === "open" && pendingAutoReplies.length > 0) {
+          processAutoReplyQueue().catch((e) => recordAutoReply({ step: "periodic_queue_error", error: e?.message || String(e) }));
+        }
+      }, 30000);
       // Watchdog: detect stuck connections and force reconnect
       if (globalThis.__waWatchdog) clearInterval(globalThis.__waWatchdog);
       globalThis.__waWatchdog = setInterval(() => {
