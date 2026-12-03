@@ -26,6 +26,7 @@ import {
   DisconnectReason,
   fetchLatestBaileysVersion,
   downloadMediaMessage,
+  Browsers,
 } from "@whiskeysockets/baileys";
 
 // URL/chave publishable do Supabase são públicas (já vão no bundle do frontend).
@@ -369,13 +370,14 @@ function startOllamaKeepAlive() {
 
 const PORT = Number(process.env.PORT) || 8080;
 const AUTH_DIR = process.env.AUTH_DIR || "./auth";
-const QR_TIMEOUT_MS = Number(process.env.QR_TIMEOUT_MS || 900000);
-const QR_RENEW_AFTER_MS = Number(process.env.QR_RENEW_AFTER_MS || 240000);
-const QR_ENSURE_COOLDOWN_MS = Number(process.env.QR_ENSURE_COOLDOWN_MS || 6000);
-const CONNECT_TIMEOUT_MS = Number(process.env.CONNECT_TIMEOUT_MS || 120000);
-const KEEP_ALIVE_INTERVAL_MS = Number(process.env.KEEP_ALIVE_INTERVAL_MS || 15000);
-const RECONNECT_DELAY_MS = Number(process.env.RECONNECT_DELAY_MS || 2000);
-const RECONNECT_MAX_DELAY_MS = Number(process.env.RECONNECT_MAX_DELAY_MS || 300000);
+const QR_TIMEOUT_MS = Number(process.env.QR_TIMEOUT_MS || 900000); // 15 min para QR expirar
+const QR_RENEW_AFTER_MS = Number(process.env.QR_RENEW_AFTER_MS || 300000); // Renova QR após 5 min sem scan
+const QR_ENSURE_COOLDOWN_MS = Number(process.env.QR_ENSURE_COOLDOWN_MS || 10000);
+const CONNECT_TIMEOUT_MS = Number(process.env.CONNECT_TIMEOUT_MS || 180000); // 3 min para handshake completo
+const KEEP_ALIVE_INTERVAL_MS = Number(process.env.KEEP_ALIVE_INTERVAL_MS || 30000); // 30s keep-alive (menos agressivo)
+const RECONNECT_DELAY_MS = Number(process.env.RECONNECT_DELAY_MS || 5000); // Delay inicial maior
+const RECONNECT_MAX_DELAY_MS = Number(process.env.RECONNECT_MAX_DELAY_MS || 600000); // Max 10 min entre tentativas
+const MAX_RECONNECT_ATTEMPTS = Number(process.env.MAX_RECONNECT_ATTEMPTS || 50);
 const SERVER_STARTED_AT = Date.now();
 const AUTO_REPLY_RECENT_WINDOW_MS = Number(process.env.AUTO_REPLY_RECENT_WINDOW_MS || 180000);
 const logger = pino({ level: "warn" });
@@ -2872,20 +2874,27 @@ async function startSock() {
       keys: makeCacheableSignalKeyStore(state.keys, logger),
     },
     printQRInTerminal: false,
-    browser: ["Ubuntu", "Chrome", "120.0.0.0"],
+    browser: Browsers.ubuntu("Chrome"),
     qrTimeout: QR_TIMEOUT_MS,
     connectTimeoutMs: CONNECT_TIMEOUT_MS,
     keepAliveIntervalMs: KEEP_ALIVE_INTERVAL_MS,
-    markOnlineOnConnect: false,
+    markOnlineOnConnect: true, // Importante: marca online ao conectar
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    emitOwnEvents: false,
+    emitOwnEvents: true, // Necessário para eventos de presença
     defaultQueryTimeoutMs: 120000,
     retryRequestDelayMs: 500,
     msgRetryCount: 3,
     transactionBatchSize: 10,
     appVersion: [2, 3009, 1],
     getMessage: async () => ({ conversation: "" }),
+    // Ignora status@broadcast no Signal layer (impede PreKeyError em massa)
+    shouldIgnoreJid: (jid) => {
+      if (!jid) return false;
+      if (jid === "status@broadcast") return true;
+      if (jid.endsWith("@broadcast")) return true;
+      return false;
+    },
   });
   const activeSock = sock;
 
@@ -2959,24 +2968,62 @@ async function startSock() {
       lastDisconnectCode = code || null;
       const loggedOut = code === DisconnectReason.loggedOut;
       const replaced = code === DisconnectReason.connectionReplaced;
-      const recoverLoggedOut = loggedOut && !manualLogoutRequested && reconnectAttempts < 10;
-      const needsFreshPairing = false;
-      const shouldReconnect = !manualLogoutRequested && (!loggedOut || recoverLoggedOut);
+      const conflict = code === 440 || /replaced|conflict/i.test(lastError || "");
+      const qrEnded = /QR refs attempts ended|QR refs/i.test(lastError || "");
+      const recoverLoggedOut = (loggedOut || qrEnded) && !manualLogoutRequested && reconnectAttempts < MAX_RECONNECT_ATTEMPTS;
+      const shouldReconnect = !manualLogoutRequested && (!loggedOut || recoverLoggedOut || conflict);
       reconnectAttempts = shouldReconnect ? reconnectAttempts + 1 : 0;
       if (shouldReconnect && !reconnectingSince) reconnectingSince = Date.now();
-      const backoff = Math.min(RECONNECT_DELAY_MS * Math.max(1, reconnectAttempts), RECONNECT_MAX_DELAY_MS);
-      if (recoverLoggedOut) {
-        lastError = `${lastError || "WhatsApp fechou a sessão"} — tentando reconectar (tentativa ${reconnectAttempts}/10).`;
+
+      // Log detalhado para diagnóstico
+      console.log("[baileys] connection closed", {
+        code,
+        loggedOut,
+        replaced,
+        conflict,
+        qrEnded,
+        recoverLoggedOut,
+        shouldReconnect,
+        attempts: reconnectAttempts,
+        error: lastError
+      });
+
+      if (loggedOut || qrEnded) {
+        // Sessão expirada ou QR tentativas esgotadas — limpar auth e reiniciar limpo
+        console.log("[baileys] resetting session (logged out or QR expired)");
+        try {
+          const fs = require("fs");
+          fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+          fs.mkdirSync(AUTH_DIR, { recursive: true });
+        } catch (_) {}
+        // Limpar backup no Supabase também
+        if (supabaseDb) {
+          supabaseDb.from("wa_auth_state").delete().neq("id", "placeholder").catch(() => {});
+        }
+        currentQR = null;
+        currentQRAt = null;
+        me = null;
+        reconnectAttempts = 0;
+      } else if (conflict || replaced) {
+        // Conflito de sessão: outra instância conectada
+        console.warn("[baileys] SESSION CONFLICT: outra instância Baileys está logada. Pausando reconexão automática.");
+        connectionState = "conflicted";
+        lastError = "Sessão em uso em outro servidor. Desconecte o outro Baileys ou clique em Logout/Restart no painel e escaneie o QR novamente.";
+        shouldReconnect = false; // NÃO reconectar automaticamente em conflito
       }
-      const baseDelay = code === DisconnectReason.restartRequired ? 250 : replaced ? 15000 : Math.min(backoff, RECONNECT_MAX_DELAY_MS);
-      const jitter = Math.floor(Math.random() * 2000);
+
+      const baseDelay = code === DisconnectReason.restartRequired ? 500 : conflict ? 30000 : replaced ? 15000 : Math.min(RECONNECT_DELAY_MS * Math.max(1, reconnectAttempts), RECONNECT_MAX_DELAY_MS);
+      const jitter = Math.floor(Math.random() * 5000);
       const delay = baseDelay + jitter;
+
       await closeSock();
       starting = false;
-      connectionState = shouldReconnect ? "disconnected" : "logged_out";
+      connectionState = shouldReconnect ? "disconnected" : (conflict ? "conflicted" : "logged_out");
       currentQR = null;
       currentQRAt = null;
+
       if (shouldReconnect && !reconnectTimer) {
+        console.log(`[baileys] reconectando em ${Math.round(delay/1000)}s (tentativa ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`);
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           startSock().catch((e) => { lastError = e?.message || String(e); });
