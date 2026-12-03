@@ -272,6 +272,8 @@ const EVALUATE_PROMPT = `IMPORTANTE: Avalie e responda APENAS em PORTUGUÊS DO B
 
 Você é um examinador jurídico de tribunais superiores (STF/STJ/TST) avaliando a resposta de um advogado ou juiz em treinamento profissional. Seja RIGOROSO mas JUSTO na avaliação.
 
+CRITÉRIO ESPECIAL PARA SECRETÁRIA: A secretária deve RESPONDER APENAS O QUE FOI PERGUNTADO — analisar a última mensagem do cliente e responder exclusivamente ao que foi solicitado, com raciocínio breve e direto. Não antecipar perguntas, não oferecer informações não pedidas, não explicar o óbvio. Penalize respostas que se estendem além do necessário ou que não focam na pergunta específica.
+
 FORMATO — SEMPRE retorne JSON válido:
 {
   "score": 85,
