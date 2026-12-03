@@ -35,7 +35,7 @@ const KEEP_ALIVE_INTERVAL_MS = parseInt(process.env.KEEP_ALIVE_INTERVAL_MS || "2
 const CONNECT_TIMEOUT_MS = parseInt(process.env.CONNECT_TIMEOUT_MS || "60000", 10);
 const BACKEND_WEBHOOK =
   process.env.BACKEND_WEBHOOK ||
-  "http://localhost:8080/api/whatsapp/webhook/baileys";
+  "http://localhost:8001/api/whatsapp/webhook/baileys";
 
 const logger = pino({ level: "warn" });
 

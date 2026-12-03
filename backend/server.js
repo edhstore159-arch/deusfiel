@@ -2727,8 +2727,7 @@ async function autoReply(jid, userText, contactName) {
     conversationMode.delete(jid + ":area");
   }
 
-  const socketAvailable = sock && connectionState === "open";
-  if (socketAvailable) {
+  if (sock && connectionState === "open") {
     try {
       const sent = await sendBotText(jid, reply, { source: usedFallback ? "local_fallback" : result.provider });
       recordAutoReply({ step: "sent", jid, attempt: sent.attempt, provider: usedFallback ? "local_fallback" : result.provider, model: result.model || null, reply: reply.slice(0, 200) });

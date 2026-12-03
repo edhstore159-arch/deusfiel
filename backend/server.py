@@ -2,7 +2,8 @@
 CRM + Chatbot IA + Voz (Whisper STT + OpenAI TTS) + WhatsApp via Baileys (QR Code) auto-hospedado.
 Inclui também Z-API / Evolution / Meta Cloud como provedores opcionais.
 """
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, UploadFile, File, Form, Response, StreamingResponse, status as http_status
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, UploadFile, File, Form, Response, status as http_status
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware

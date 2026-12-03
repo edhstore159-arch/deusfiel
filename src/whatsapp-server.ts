@@ -221,12 +221,73 @@ async function generateReply(strategy: string, message: string, conversationId: 
 
   // Fetch full conversation history from Supabase
   const history = await getConversationHistory(conversationId, 20);
-  
+
+  // ============================================================
+  // ETAPA 1: RAZIOCÍNIO OBRIGATÓRIO (Chain of Thought)
+  // ============================================================
+  const reasoningPrompt = `Você é a secretária da Dra. Kenia Garcia. Antes de responder, VOCÊ DEVE raciocinar passo a passo silenciosamente.
+
+HISTÓRICO DA CONVERSA:
+${history.map(m => `${m.role === 'user' ? 'Cliente' : 'Secretária'}: ${m.content}`).join('\n')}
+
+MENSAGEM ATUAL DO CLIENTE: "${message}"
+ESTRATÉGIA DETECTADA: ${strategy}
+CONTEXTO: ${contextMsg}
+
+--- RAZIOCÍNIO OBRIGATÓRIO (pense antes de responder) ---
+1. Qual é o problema REAL do cliente? (leia o histórico completo)
+2. Que informações JÁ tenho? (não pergunte de novo)
+3. Qual a próxima ação lógica no fluxo? (saudação → identificação → diagnóstico → agendamento)
+4. Minha resposta segue TODAS as regras? (máx 3 linhas, 1 pergunta, sem repetição, sem volta à apresentação)
+
+Escreva seu raciocínio aqui (não será enviado ao cliente):`;
+
+  const reasoningMessages = [
+    { role: "system", content: SECRETARY_SYSTEM },
+    { role: "user", content: reasoningPrompt },
+  ];
+
+  let reasoning = "";
+
+  // Get reasoning from LLM (using primary provider)
+  if (NEMOTRON_API_KEY) {
+    try {
+      const res = await fetch(`${NEMOTRON_BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${NEMOTRON_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: NEMOTRON_MODEL,
+          messages: reasoningMessages,
+          max_tokens: 200,
+          temperature: 0.2,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json() as any;
+        reasoning = data?.choices?.[0]?.message?.content || "";
+      }
+    } catch (err) {
+      console.warn("[Reasoning] Nemotron error:", (err as Error)?.message);
+    }
+  }
+
+  // ============================================================
+  // ETAPA 2: GERAR RESPOSTA FINAL (com o raciocínio em mente)
+  // ============================================================
+  const finalPrompt = `${reasoningPrompt}
+
+--- SEU RAZIOCÍNIO (use para responder) ---
+${reasoning}
+
+AGORA RESPONDA AO CLIENTE (máx 3 frases curtas, estilo WhatsApp, APENAS 1 pergunta, sem repetir o que já sabe):`;
+
   const messages = [
     { role: "system", content: SECRETARY_SYSTEM },
-    { role: "system", content: `Contexto da estratégia: ${contextMsg}` },
-    ...history.slice(-10),
-    { role: "user", content: "Responda em no máximo 3 frases curtas, estilo WhatsApp (máximo 4 linhas). APENAS uma pergunta por mensagem. Nunca liste perguntas ou respostas múltiplas. Se o cliente fez mais de uma pergunta, responda apenas à primeira e faça uma pergunta nova. Seja direto, acolhedor e direcione para consulta presencial se necessário. Use o histórico para manter contexto e NÃO pergunte novamente o que já foi informado.\n\n" + message },
+    { role: "user", content: finalPrompt },
   ];
 
   // 1. Try Nemotron/Z.ai (GLM-4.5) FIRST - primary provider

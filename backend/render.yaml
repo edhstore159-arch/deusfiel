@@ -1,6 +1,7 @@
 services:
-  # Backend Node/Express com Baileys embutido (QR + mensagens + bot).
-  # É o serviço que o frontend chama em VITE_BACKEND_URL.
+  # ============================================================
+  # BACKEND PRINCIPAL (API, CRM, IA, Webhooks, etc.)
+  # ============================================================
   - type: web
     name: backend-gygy
     runtime: node
@@ -25,14 +26,59 @@ services:
         sync: false
       - key: EMERGENT_API_KEY
         sync: false
+      # Token compartilhado com o sidecar Baileys
       - key: BAILEYS_INTERNAL_TOKEN
         value: legalflow-baileys-2026
-      # O Baileys roda embutido neste serviço; não spawnar sidecar extra.
+      # O Baileys roda em serviço SEPARADO (deusfiel-baileys); não spawnar sidecar extra.
       - key: RENDER_DISABLE_BAILEYS_SPAWN
         value: "true"
+      # URL do sidecar Baileys (preenchido automaticamente pelo Render após deploy)
+      # Use o nome do serviço: deusfiel-baileys
+      - key: BAILEYS_URL
+        value: https://deusfiel-baileys.onrender.com
+      # Webhook interno para o Baileys chamar
+      - key: BACKEND_WEBHOOK
+        value: https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys
       - key: AUTH_DIR
         value: /opt/render/project/src/auth_info
     disk:
       name: wa-auth
+      mountPath: /opt/render/project/src/auth_info
+      sizeGB: 1
+
+  # ============================================================
+  # BAILEYS WHATSAPP SIDECAR (roda 24/7, mantém sessão WhatsApp)
+  # ============================================================
+  - type: web
+    name: deusfiel-baileys
+    runtime: node
+    plan: starter
+    rootDir: ../baileys-service
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Token interno (DEVE ser igual ao do backend)
+      - key: BAILEYS_INTERNAL_TOKEN
+        value: legalflow-baileys-2026
+      # Webhook do backend para onde o Baileys envia mensagens recebidas
+      - key: BACKEND_WEBHOOK
+        value: https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys
+      # Porta injetada automaticamente pelo Render
+      - key: PORT
+        value: "10000"
+      # Persistência da sessão WhatsApp (QR, credenciais, chaves)
+      - key: AUTH_DIR
+        value: /opt/render/project/src/auth_info
+      - key: KEEP_ALIVE_INTERVAL_MS
+        value: "25000"
+      - key: CONNECT_TIMEOUT_MS
+        value: "120000"
+      # CORS para o frontend chamar direto (status, QR, reconnect)
+      - key: CORS_ORIGIN
+        value: "*"
+    disk:
+      name: wa-auth-baileys
       mountPath: /opt/render/project/src/auth_info
       sizeGB: 1
