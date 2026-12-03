@@ -1508,6 +1508,7 @@ const cloudFirstPostPaths = new Set([
   "/chat/message", "/creatives/generate", "/creatives/fuse-images", "/creatives/edit",
   "/appointments", "/legal-deadlines", "/legal-deadlines/sync", "/leads", "/public/leads",
   "/whatsapp/baileys/refresh", "/whatsapp/baileys/reconnect", "/whatsapp/baileys/logout",
+  "/finance/transactions",
 ]);
 const staticOnlyMutationPrefixes = ["/leads/"];
 const liveFirstWithStaticFallbackPostPaths = new Set([]);
