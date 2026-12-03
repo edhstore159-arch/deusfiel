@@ -184,23 +184,21 @@ Deno.serve(async (req) => {
 
     if (!userText) {
       if (audioFailed) {
-        await sendTwilioMessage(
-          to,
-          from,
-          "Recebi seu áudio, mas não consegui entender desta vez. Pode tentar gravar novamente ou enviar por texto? 🙏",
-        ).catch((err) => console.error("[whatsapp] falha ao avisar áudio:", err));
+        // Não envia mensagem automática - apenas ignora áudio falho
+        console.log("[whatsapp] áudio falhou, aguardando mensagem de texto");
       }
       return new Response("<Response/>", { headers: { "Content-Type": "text/xml" }, status: 200 });
     }
 
     if (isOptOut(userText)) {
-      await sendTwilioMessage(to, from, "Tudo bem, atendimento automático pausado. Se precisar falar conosco novamente, envie uma nova mensagem. ✨");
+      // Não envia mensagem automática de opt-out - apenas encerra silenciosamente
+      console.log("[whatsapp] opt-out detectado, encerrando atendimento");
       return new Response("<Response/>", { headers: { "Content-Type": "text/xml" }, status: 200 });
     }
 
     if (!isBusinessHours()) {
-      await sendTwilioMessage(to, from, "Recebi sua mensagem. Nosso atendimento funciona das 8h às 20h, e retornaremos no próximo horário útil. ✨");
-      return new Response("<Response/>", { headers: { "Content-Type": "text/xml" }, status: 200 });
+      // Não envia mensagem automática de fora de horário - apenas processa normalmente via chat-ai
+      console.log("[whatsapp] fora de horário comercial, processando via IA");
     }
 
     const { reply, audio_base64 } = await callChatAI(userText, from.replace(/[^\d+]/g, ""), inboundWasAudio);
