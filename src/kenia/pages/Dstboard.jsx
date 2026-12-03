@@ -445,16 +445,43 @@ export default function Dstboard() {
   };
 
   const toggleCheck = (processId, categoryId, itemIndex) => {
+    let newValue = false;
     setProcesses((prev) =>
       prev.map((p) => {
         if (p.id !== processId) return p;
         const checks = { ...p.checks };
         const catChecks = { ...(checks[categoryId] || {}) };
-        catChecks[itemIndex] = !catChecks[itemIndex];
+        newValue = !catChecks[itemIndex];
+        catChecks[itemIndex] = newValue;
         checks[categoryId] = catChecks;
         return { ...p, checks };
       })
     );
+
+    // Create finance transactions when financeiro checklist items are checked
+    if (categoryId === "financeiro" && newValue) {
+      const process = processes.find((p) => p.id === processId);
+      if (process) {
+        const financeItems = [
+          { description: "Emitir recibo", type: "receita", amount: 0 },
+          { description: "Emitir nota fiscal", type: "receita", amount: 0 },
+          { description: "Lançar no fluxo de caixa", type: "receita", amount: 0 },
+          { description: "Agendar parcelas futuras", type: "receita", amount: 0 },
+          { description: "Conferir custas", type: "despesa", amount: 0 },
+        ];
+        const item = financeItems[itemIndex];
+        if (item) {
+          api.post("/finance/transactions", {
+            client_name: process.client_name,
+            description: `${item.description} - ${process.case_type}`,
+            amount: item.amount,
+            type: item.type,
+            status: "pendente",
+            due_date: new Date().toISOString().split("T")[0],
+          }).catch(() => {});
+        }
+      }
+    }
   };
 
   const moveStage = (processId, newStage) => {

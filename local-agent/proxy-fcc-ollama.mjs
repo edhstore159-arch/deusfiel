@@ -48,11 +48,15 @@ function forward(target, req, res) {
 
 const server = http.createServer((req, res) => {
   const path = req.url || "/";
-  const target = path.startsWith("/api/") ? OLLAMA : FCC;
+  const target = path.startsWith("/api/") ? OLLAMA : path.startsWith("/v1/") || path === "/health" ? FCC : null;
   for (const [key, value] of Object.entries(CORS_HEADERS)) res.setHeader(key, value);
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     return res.end();
+  }
+  if (!target) {
+    res.writeHead(404, { ...CORS_HEADERS, "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ type: "error", error: { type: "not_found", message: "Endpoint not supported. Use /api/* for Ollama or /v1/messages for FCC." } }));
   }
   forward(target, req, res);
 });
