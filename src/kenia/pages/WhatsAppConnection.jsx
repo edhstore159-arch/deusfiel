@@ -26,7 +26,7 @@ const DEFAULT_BASE = BACKEND_URL;
 // Verifica se está em modo estático (sem backend real)
 const isStaticMode = () => {
   const url = localStorage.getItem(LS_BASE) || BACKEND_URL;
-  return !url || url.includes("localhost") || url.includes("127.0.0.1") || url === "https://backend-gygy.onrender.com";
+  return !url || url.includes("localhost") || url.includes("127.0.0.1");
 };
 
 export default function WhatsAppConnection() {
