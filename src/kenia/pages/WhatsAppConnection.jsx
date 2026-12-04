@@ -26,7 +26,11 @@ const DEFAULT_BASE = BACKEND_URL;
 // Verifica se está em modo estático (sem backend real)
 const isStaticMode = () => {
   const url = localStorage.getItem(LS_BASE) || BACKEND_URL;
-  return !url || url.includes("localhost") || url.includes("127.0.0.1");
+  if (!url) return true;
+  if (url.includes("localhost") || url.includes("127.0.0.1")) return true;
+  // Se a URL parece válida (https://...), assumimos que NÃO é estático
+  // A verificação real de conectividade será feita via testConnection / fetchStatus
+  return false;
 };
 
 export default function WhatsAppConnection() {
@@ -139,6 +143,26 @@ export default function WhatsAppConnection() {
       }
     } catch (e) {
       toast.error(`Não foi possível alcançar o backend: ${e.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refreshQrOnly = async () => {
+    if (!baseUrl) {
+      toast.error("Informe a URL base do backend primeiro");
+      return;
+    }
+    setLoading(true);
+    try {
+      const got = await fetchQr();
+      if (got?.qr) {
+        toast.success("QR atualizado");
+      } else {
+        toast.warning("QR não disponível no momento. Tente 'Gerar Novo QR Code' para forçar reinício.");
+      }
+    } catch (e) {
+      toast.error(`Erro ao buscar QR: ${e.message}`);
     } finally {
       setLoading(false);
     }
@@ -380,14 +404,28 @@ export default function WhatsAppConnection() {
           </div>
         ) : (
           <div className="space-y-3">
-            <Button onClick={generateQr} disabled={restarting || !baseUrl}>
-              {restarting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Gerando...</> : <><QrCode className="w-4 h-4 mr-2" />Gerar Novo QR Code</>}
-            </Button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button
+                onClick={refreshQrOnly}
+                disabled={restarting || !baseUrl}
+                variant="secondary"
+                className="flex-1"
+              >
+                <RefreshCw className="w-4 h-4 mr-2" /> Atualizar QR (sem reiniciar)
+              </Button>
+              <Button onClick={generateQr} disabled={restarting || !baseUrl} className="flex-1">
+                {restarting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Reiniciando...</> : <><QrCode className="w-4 h-4 mr-2" />Gerar Novo QR Code (reinicia)</>}
+              </Button>
+            </div>
             {qr && (
               <div className="flex flex-col items-center gap-2 p-4 border rounded-md bg-white">
                 <img src={qr} alt="WhatsApp QR Code" className="w-64 h-64" />
                 <p className="text-xs text-nude-500">Escaneie no WhatsApp → Dispositivos conectados</p>
+                <p className="text-xs text-amber-600">⚠️ QR expira em ~15 min. Se der "não é possível conectar", desconecte um aparelho no celular.</p>
               </div>
+            )}
+            {!qr && (
+              <p className="text-center text-nude-500 text-sm">Clique em "Atualizar QR" para buscar o código atual</p>
             )}
           </div>
         )}
