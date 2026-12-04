@@ -2215,6 +2215,7 @@ async function callAI(messagesPayload, options = {}) {
       case 'fcc': return FCC_ENABLED;
       case 'openrouter': return Boolean(OPENROUTER_API_KEY);
       case 'emergent': return Boolean(EMERGENT_API_KEY);
+      case 'ollama': return Boolean(OLLAMA_BASE_URL); // Ollama disponível se URL configurada
       case 'pollinations': return true; // sem key necessária
       default: return false;
     }
@@ -2264,6 +2265,14 @@ async function callAI(messagesPayload, options = {}) {
 
       case 'openrouter':
         result = await tryProvider('openrouter', () => callOpenRouter(messagesPayload, options));
+        break;
+
+      case 'ollama':
+        result = await tryProvider('ollama', async () => {
+          const reply = await perguntarIA(options.userText || "", systemPrompt);
+          const cleaned = sanitizeOllamaReply(reply, options.userText);
+          return { ok: true, provider: "ollama", endpoint: OLLAMA_URL, model: OLLAMA_MODEL, reply: cleaned, attempts: [] };
+        });
         break;
 
       case 'emergent':
