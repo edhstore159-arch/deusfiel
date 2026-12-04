@@ -3025,15 +3025,16 @@ async function startSock() {
       reconnectTimer = null;
       processAutoReplyQueue().catch((e) => recordAutoReply({ step: "queue_process_error", error: e?.message || String(e) }));
       // Keep-alive: ping WhatsApp servers every 25s to prevent idle disconnection
+      // ALSO runs during "connecting" to prevent Render load balancer from killing WS
       if (globalThis.__waKeepAlive) clearInterval(globalThis.__waKeepAlive);
       globalThis.__waKeepAlive = setInterval(() => {
         try {
-          if (sock && connectionState === "open") {
+          if (sock && (connectionState === "open" || connectionState === "connecting")) {
             sock.sendPresenceUpdate("available").catch(() => {});
             sock.query({ tag: "iq", attrs: { id: "keepalive-" + Date.now(), type: "get", xmlns: "w:p" } }).catch(() => {});
           }
         } catch {}
-      }, 25000);
+      }, 20000);
 
       // Process auto-reply queue every 30s as backup
       if (globalThis.__waQueueProcessor) clearInterval(globalThis.__waQueueProcessor);
@@ -3042,13 +3043,13 @@ async function startSock() {
           processAutoReplyQueue().catch((e) => recordAutoReply({ step: "periodic_queue_error", error: e?.message || String(e) }));
         }
       }, 30000);
-      // Watchdog: detect stuck connections and force reconnect
+      // Watchdog: detect stuck connections and force reconnect (more aggressive on Render free tier)
       if (globalThis.__waWatchdog) clearInterval(globalThis.__waWatchdog);
       globalThis.__waWatchdog = setInterval(() => {
         try {
           if (connectionState === "connecting" && reconnectingSince) {
             const stuckFor = Date.now() - reconnectingSince;
-            if (stuckFor > 120000) {
+            if (stuckFor > 90000) { // 90s (era 120s)
               console.warn("[watchdog] Conexão presa por", Math.round(stuckFor / 1000), "s — forçando restart");
               reconnectingSince = Date.now();
               restartSock({ resetAuth: false }).catch(() => {});
@@ -3059,8 +3060,13 @@ async function startSock() {
             console.warn("[watchdog] WebSocket fechado (readyState=3) mas estado=open — forçando restart");
             restartSock({ resetAuth: false }).catch(() => {});
           }
+          // Extra: if stuck in connecting for > 180s without reconnectingSince, force reset
+          if (connectionState === "connecting" && !reconnectingSince) {
+            console.warn("[watchdog] Estado connecting sem reconnectingSince — forçando restart");
+            restartSock({ resetAuth: false }).catch(() => {});
+          }
         } catch {}
-      }, 60000);
+      }, 30000); // 30s (era 60s)
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode || new Boom(lastDisconnect?.error)?.output?.statusCode;
