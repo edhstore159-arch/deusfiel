@@ -185,25 +185,29 @@ export async function checkEmergentCredits(apiKey) {
   if (!apiKey) return false;
 
   try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
     const resp = await fetch("https://integrations.emergentagent.com/llm/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${apiKey}`,
       },
+      signal: controller.signal,
       body: JSON.stringify({
         model: "gpt-4o-mini",
         messages: [{ role: "user", content: "test" }],
         max_tokens: 1,
       }),
     });
+    clearTimeout(timeout);
 
     // 402 = Payment Required (sem créditos)
     // 401 = Unauthorized (chave inválida)
     // 200 = OK (tem crédito)
     return resp.status === 200;
   } catch (e) {
-    console.warn("[Emergent] Erro ao verificar créditos:", e.message);
+    console.warn("[Emergent] Erro ao verificar créditos:", e?.message || String(e));
     return false; // Em caso de erro, assume sem crédito para ir pro fallback
   }
 }

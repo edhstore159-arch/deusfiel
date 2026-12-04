@@ -739,7 +739,7 @@ const ZEN_BASE_URL = "https://opencode.ai/zen/v1/chat/completions";
 const ZEN_MODELS = ["big-pickle", "deepseek-v4-flash-free", "nemotron-3-ultra-free"];
 
 async function callZen(messagesPayload, options = {}) {
-  if (!ZEN_API_KEY) throw new Error("ZEN_API_KEY ausente");
+  if (!ZEN_API_KEY) return { ok: false, provider: "zen", error: "ZEN_API_KEY ausente" };
   const systemMsg = messagesPayload.find((m) => m.role === "system");
   const apiMessages = messagesPayload
     .filter((m) => m.role !== "system")
@@ -753,7 +753,9 @@ async function callZen(messagesPayload, options = {}) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), fastMode ? 12000 : 20000);
       const patchedSystem = systemMsg
-        ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio, análise ou passos de pensamento. Resposta curta (máx 3 frases). A resposta deve parecer uma mensagem natural de WhatsApp de uma secretária jurídica.\n\n${systemMsg.content}` }
+        ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio, análise ou passos de pensamento. Resposta curta (máx 3 frases). A resposta deve parecer uma mensagem natural de WhatsApp de uma secretária jurídica.
+
+${systemMsg.content}` }
         : null;
       const body = {
         model,
@@ -771,7 +773,7 @@ async function callZen(messagesPayload, options = {}) {
       clearTimeout(timeout);
       if (resp.ok) {
         const data = await resp.json();
-        let reply = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
+        let reply = String(data?.choices?.[0]?.message?.content || "").replace(/questions[\s\S]*?<\/think>/giu, "").trim();
         reply = reply.replace(/^(Okay|Let me|So|Now|Right|Well|Hmm|I need|I should|First|The user)[,.]?\s+(the user|said|says|mentioned|wants|needs|is|wants me|said ")[\s\S]*/i, "").trim();
         if (reply) {
           attempts.push({ ok: true, provider: "zen", model, reply: reply.slice(0, 200) });
@@ -779,14 +781,20 @@ async function callZen(messagesPayload, options = {}) {
         }
       } else {
         const errText = await resp.text().catch(() => "");
+        // 401 = key expired, 403 = forbidden - don't retry other models
+        if (resp.status === 401 || resp.status === 403) {
+          attempts.push({ ok: false, provider: "zen", model, status: resp.status, error: `Auth failed: ${errText.slice(0, 200)}` });
+          return { ok: false, provider: "zen", error: `Zen auth failed (${resp.status})`, attempts };
+        }
         attempts.push({ ok: false, provider: "zen", model, status: resp.status, error: errText.slice(0, 200) });
       }
     } catch (e) {
       attempts.push({ ok: false, provider: "zen", model, error: e?.message || String(e) });
     }
   }
-  throw new Error(`Zen failed: ${JSON.stringify(attempts.slice(-1))}`);
+  return { ok: false, provider: "zen", error: "Todos os modelos Zen falharam", attempts };
 }
+
 
 // ---- Claude via FCC Proxy (Free Claude Code) ----
 const FCC_BASE_URL = process.env.FCC_BASE_URL || "";
@@ -1949,12 +1957,12 @@ async function callClaudeFCC(messages, systemPrompt) {
 }
 
 async function chatEmergent(messagesPayload, options = {}) {
-  if (!EMERGENT_API_KEY) throw new Error("EMERGENT_API_KEY ausente");
+  if (!EMERGENT_API_KEY) return { ok: false, provider: "emergent", error: "EMERGENT_API_KEY ausente" };
 
   // Verifica créditos antes de chamar
   const hasCredits = await checkEmergentCredits(EMERGENT_API_KEY);
   if (!hasCredits) {
-    throw new Error("Emergent sem créditos (402 Payment Required) — pulando para fallback");
+    return { ok: false, provider: "emergent", error: "Emergent sem créditos (402 Payment Required) — pulando para fallback" };
   }
 
   const apiMessages = messagesPayload
@@ -1985,24 +1993,25 @@ async function chatEmergent(messagesPayload, options = {}) {
     clearTimeout(timeout);
     if (!resp.ok) {
       const errText = await resp.text().catch(() => "");
-      // Se 402, lança erro específico para o fallback saber
+      // Se 402, retorna erro específico para o fallback saber
       if (resp.status === 402) {
-        throw new Error("Emergent sem créditos (402)");
+        return { ok: false, provider: "emergent", error: "Emergent sem créditos (402)" };
       }
-      throw new Error(`Emergent ${resp.status}: ${errText}`);
+      return { ok: false, provider: "emergent", error: `Emergent ${resp.status}: ${errText}` };
     }
     const data = await resp.json();
     const reply = String(data?.choices?.[0]?.message?.content || "").trim();
-    if (!reply) throw new Error("Emergent retornou resposta vazia");
+    if (!reply) return { ok: false, provider: "emergent", error: "Emergent retornou resposta vazia" };
     return { ok: true, provider: "emergent", endpoint: "emergent", model: options.model || "gpt-4o-mini", reply: sanitizeOllamaReply(reply, options.userText), attempts: [] };
   } catch (e) {
     clearTimeout(timeout);
-    throw e;
+    return { ok: false, provider: "emergent", error: e?.message || String(e) };
   }
 }
 
+
 async function callOpenRouter(messagesPayload, options = {}) {
-  if (!OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY ausente");
+  if (!OPENROUTER_API_KEY) return { ok: false, provider: "openrouter", error: "OPENROUTER_API_KEY ausente" };
   const apiMessages = messagesPayload
     .filter((m) => m.role !== "system")
     .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
@@ -2032,7 +2041,7 @@ async function callOpenRouter(messagesPayload, options = {}) {
       clearTimeout(timeout);
       if (resp.ok) {
         const data = await resp.json();
-        let reply = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
+        let reply = String(data?.choices?.[0]?.message?.content || "").replace(/questions[\s\S]*?<\/think>/giu, "").trim();
         // Strip chain-of-thought leaking from free models
         reply = reply.replace(/^(Okay|Let me|So|Now|Right|Well|Hmm|I need|I should|First|The user)[,.]?\s+(the user|said|says|mentioned|wants|needs|is|wants me|said ")[\s\S]*/i, "").trim();
         if (!reply) {
@@ -2046,14 +2055,20 @@ async function callOpenRouter(messagesPayload, options = {}) {
         }
       } else {
         const errText = await resp.text().catch(() => "");
+        // 404 = no free models available, 401 = auth failed - don't retry
+        if (resp.status === 404 || resp.status === 401) {
+          attempts.push({ ok: false, provider: "openrouter", model, status: resp.status, error: `Unavailable: ${errText.slice(0, 200)}` });
+          return { ok: false, provider: "openrouter", error: `OpenRouter unavailable (${resp.status})`, attempts };
+        }
         attempts.push({ ok: false, provider: "openrouter", model, status: resp.status, error: errText.slice(0, 200) });
       }
     } catch (e) {
       attempts.push({ ok: false, provider: "openrouter", model, error: e?.message || String(e) });
     }
   }
-  throw new Error(`OpenRouter failed: ${JSON.stringify(attempts.slice(-1))}`);
+  return { ok: false, provider: "openrouter", error: "Todos os modelos OpenRouter falharam", attempts };
 }
+
 
 async function callPollinations(messagesPayload, options = {}) {
   const systemMsg = messagesPayload.find((m) => m.role === "system");
