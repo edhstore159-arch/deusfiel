@@ -379,7 +379,8 @@ const RECONNECT_DELAY_MS = Number(process.env.RECONNECT_DELAY_MS || 5000); // De
 const RECONNECT_MAX_DELAY_MS = Number(process.env.RECONNECT_MAX_DELAY_MS || 600000); // Max 10 min entre tentativas
 const MAX_RECONNECT_ATTEMPTS = Number(process.env.MAX_RECONNECT_ATTEMPTS || 50);
 const SERVER_STARTED_AT = Date.now();
-const AUTO_REPLY_RECENT_WINDOW_MS = Number(process.env.AUTO_REPLY_RECENT_WINDOW_MS || 180000);
+// Janela padrão: 24 horas (aceita mensagens de histórico recentes). Configurável via env.
+const AUTO_REPLY_RECENT_WINDOW_MS = Number(process.env.AUTO_REPLY_RECENT_WINDOW_MS || 24 * 60 * 60 * 1000);
 const logger = pino({ level: "warn" });
 
 const app = express();
