@@ -2998,7 +2998,7 @@ async function startSock() {
         } catch (_) {}
         // Limpar backup no Supabase também
         if (supabaseDb) {
-          supabaseDb.from("wa_auth_state").delete().neq("id", "placeholder").catch(() => {});
+          supabaseDb.from("wa_auth_state").delete().neq("id", "placeholder").then(() => {}).catch(() => {});
         }
         currentQR = null;
         currentQRAt = null;
