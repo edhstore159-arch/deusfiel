@@ -3481,6 +3481,89 @@ app.patch("/api/legal-deadlines/:id", (req, res) => {
   res.json(item);
 });
 
+// ==================== FINANCE TRANSACTIONS (Supabase) ====================
+app.get("/api/finance/transactions", async (_req, res) => {
+  if (!supabaseDb) return res.status(503).json({ ok: false, error: "Supabase não configurado" });
+  try {
+    const { data, error } = await supabaseDb
+      .from("finance_transactions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) throw error;
+    res.json(data || []);
+  } catch (e) {
+    console.error("[finance] GET error:", e);
+    res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
+app.post("/api/finance/transactions", async (req, res) => {
+  if (!supabaseDb) return res.status(503).json({ ok: false, error: "Supabase não configurado" });
+  try {
+    const body = req.body || {};
+    const payload = {
+      client_name: body.client_name || "Cliente",
+      description: body.description || "",
+      amount: Number(body.amount || 0),
+      type: body.type || "receita", // "receita" | "despesa"
+      status: body.status || "pendente", // "pendente" | "pago"
+      due_date: body.due_date || null,
+      category: body.category || null,
+      notes: body.notes || null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await supabaseDb
+      .from("finance_transactions")
+      .insert(payload)
+      .select("*")
+      .single();
+    if (error) throw error;
+    res.status(201).json(data);
+  } catch (e) {
+    console.error("[finance] POST error:", e);
+    res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
+app.patch("/api/finance/transactions/:id", async (req, res) => {
+  if (!supabaseDb) return res.status(503).json({ ok: false, error: "Supabase não configurado" });
+  try {
+    const body = req.body || {};
+    const update = { ...body, updated_at: new Date().toISOString() };
+    delete update.id; // não permite alterar ID
+    delete update.created_at; // não permite alterar created_at
+    const { data, error } = await supabaseDb
+      .from("finance_transactions")
+      .update(update)
+      .eq("id", req.params.id)
+      .select("*")
+      .single();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ ok: false, error: "not_found" });
+    res.json(data);
+  } catch (e) {
+    console.error("[finance] PATCH error:", e);
+    res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
+app.delete("/api/finance/transactions/:id", async (req, res) => {
+  if (!supabaseDb) return res.status(503).json({ ok: false, error: "Supabase não configurado" });
+  try {
+    const { error } = await supabaseDb
+      .from("finance_transactions")
+      .delete()
+      .eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("[finance] DELETE error:", e);
+    res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
 app.post("/api/legal-deadlines/:id/notify", async (req, res) => {
   const item = legalDeadlines.find((d) => d.id === req.params.id);
   if (!item) return res.status(404).json({ ok: false, error: "deadline_not_found" });

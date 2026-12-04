@@ -1543,7 +1543,6 @@ const fallbackToStaticGetPaths = new Set([
   "/whatsapp/baileys/reconnect",
   "/whatsapp/baileys/logout",
   "/processes",
-  "/finance/transactions",
   "/crm/stages",
   "/dashboard/metrics",
   "/admin/case-analyses",
