@@ -381,6 +381,8 @@ const MAX_RECONNECT_ATTEMPTS = Number(process.env.MAX_RECONNECT_ATTEMPTS || 50);
 const SERVER_STARTED_AT = Date.now();
 // Janela padrão: 24 horas (aceita mensagens de histórico recentes). Configurável via env.
 const AUTO_REPLY_RECENT_WINDOW_MS = Number(process.env.AUTO_REPLY_RECENT_WINDOW_MS || 24 * 60 * 60 * 1000);
+// Saudação oficial da secretária (usada no fallback local)
+const OFFICIAL_GREETING = "Olá! Sou a secretária da Dra. Kênia Garcia. Como posso ajudar?";
 const logger = pino({ level: "warn" });
 
 const app = express();
