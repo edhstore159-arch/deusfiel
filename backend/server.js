@@ -3542,6 +3542,33 @@ app.get("/api/whatsapp/ai-debug", (_req, res) => {
   });
 });
 
+// Debug: provider chain status
+app.get("/api/whatsapp/ai-providers", async (_req, res) => {
+  const priority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED).catch((e) => ({ error: e?.message }));
+  const available = (priority || []).filter((p) => {
+    switch (p) {
+      case "zen": return Boolean(ZEN_API_KEY);
+      case "fcc": return FCC_ENABLED;
+      case "openrouter": return Boolean(OPENROUTER_API_KEY);
+      case "emergent": return Boolean(EMERGENT_API_KEY);
+      case "pollinations": return true;
+      default: return false;
+    }
+  });
+  res.json({
+    providerPriority: priority,
+    availableProviders: available,
+    keys: {
+      zen: Boolean(ZEN_API_KEY),
+      fcc: FCC_ENABLED,
+      openrouter: Boolean(OPENROUTER_API_KEY),
+      emergent: Boolean(EMERGENT_API_KEY),
+      pollinations: true,
+    },
+    fccEnabled: FCC_ENABLED,
+  });
+});
+
 app.get("/api/whatsapp/ollama-status", async (_req, res) => {
   const status = await refreshOllamaStatus().catch(() => ollamaStatus);
   res.json({
