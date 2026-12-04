@@ -4046,3 +4046,4 @@ app.all("/api/*splat", (_req, res) => res.json(ok({ fallback: true })));
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Backend running on :${PORT}`);
 });
+// force rebuild Fri Dec  4 10:54:56 -03 2026
