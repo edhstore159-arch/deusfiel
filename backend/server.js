@@ -1957,12 +1957,13 @@ async function callClaudeFCC(messages, systemPrompt) {
 }
 
 async function chatEmergent(messagesPayload, options = {}) {
-  if (!EMERGENT_API_KEY) return { ok: false, provider: "emergent", error: "EMERGENT_API_KEY ausente" };
+  const emergentAttempts = [];
+  if (!EMERGENT_API_KEY) return { ok: false, provider: "emergent", error: "EMERGENT_API_KEY ausente", attempts: emergentAttempts };
 
   // Verifica créditos antes de chamar
   const hasCredits = await checkEmergentCredits(EMERGENT_API_KEY);
   if (!hasCredits) {
-    return { ok: false, provider: "emergent", error: "Emergent sem créditos (402 Payment Required) — pulando para fallback" };
+    return { ok: false, provider: "emergent", error: "Emergent sem créditos (402 Payment Required) — pulando para fallback", attempts: emergentAttempts };
   }
 
   const apiMessages = messagesPayload
@@ -1995,17 +1996,17 @@ async function chatEmergent(messagesPayload, options = {}) {
       const errText = await resp.text().catch(() => "");
       // Se 402, retorna erro específico para o fallback saber
       if (resp.status === 402) {
-        return { ok: false, provider: "emergent", error: "Emergent sem créditos (402)" };
+        return { ok: false, provider: "emergent", error: "Emergent sem créditos (402)", attempts: emergentAttempts };
       }
-      return { ok: false, provider: "emergent", error: `Emergent ${resp.status}: ${errText}` };
+      return { ok: false, provider: "emergent", error: `Emergent ${resp.status}: ${errText}`, attempts: emergentAttempts };
     }
     const data = await resp.json();
     const reply = String(data?.choices?.[0]?.message?.content || "").trim();
-    if (!reply) return { ok: false, provider: "emergent", error: "Emergent retornou resposta vazia" };
-    return { ok: true, provider: "emergent", endpoint: "emergent", model: options.model || "gpt-4o-mini", reply: sanitizeOllamaReply(reply, options.userText), attempts: [] };
+    if (!reply) return { ok: false, provider: "emergent", error: "Emergent retornou resposta vazia", attempts: emergentAttempts };
+    return { ok: true, provider: "emergent", endpoint: "emergent", model: options.model || "gpt-4o-mini", reply: sanitizeOllamaReply(reply, options.userText), attempts: emergentAttempts };
   } catch (e) {
     clearTimeout(timeout);
-    return { ok: false, provider: "emergent", error: e?.message || String(e) };
+    return { ok: false, provider: "emergent", error: e?.message || String(e), attempts: emergentAttempts };
   }
 }
 
@@ -2108,7 +2109,38 @@ async function callPollinations(messagesPayload, options = {}) {
       if (attempt < 3) await new Promise(r => setTimeout(r, 2000 * attempt));
     }
   }
-  return { ok: false, provider: "pollinations", error: "Todas as 3 tentativas falharam" };
+  const pollinationAttempts = [];
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const resp = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: "openai-fast",
+          messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
+          temperature: 0.7,
+          max_tokens: 800,
+        }),
+      });
+      clearTimeout(timeout);
+      if (!resp.ok) throw new Error(`Pollinations ${resp.status}`);
+      const data = await resp.json();
+      let reply = String(data?.choices?.[0]?.message?.content || "").replace(/questions[\s\S]*?<\/think>/giu, "").trim();
+      if (!reply) throw new Error("Pollinations resposta vazia");
+      console.log(`[Pollinations] Tentativa ${attempt} OK - ${reply.slice(0, 100)}...`);
+      return { ok: true, provider: "pollinations", endpoint: "text.pollinations.ai", model: "openai-fast", reply: sanitizeOllamaReply(reply, options.userText), attempts: [{ ok: true, provider: "pollinations", reply: reply.slice(0, 200) }] };
+    } catch (e) {
+      clearTimeout(timeout);
+      const errMsg = e?.message || String(e);
+      pollinationAttempts.push({ ok: false, provider: "pollinations", attempt, error: errMsg });
+      console.warn(`[Pollinations] Tentativa ${attempt} falhou:`, errMsg);
+      if (attempt < 3) await new Promise(r => setTimeout(r, 2000 * attempt));
+    }
+  }
+  return { ok: false, provider: "pollinations", error: "Todas as 3 tentativas falharam", attempts: pollinationAttempts };
 }
 
 async function callHermesCloud(messagesPayload, systemPrompt) {
