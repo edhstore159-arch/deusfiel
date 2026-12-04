@@ -23,6 +23,7 @@ const DEAD_BACKENDS = new Set([
   "https://deusfiel-baileys.onrender.com",
   "https://deusfiel.onrender.com",
   "https://deusfielbak.onrender.com",
+  "https://deusfieloficial.onrender.com",
 ]);
 const configuredBackend = (readBackendOverride() || import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
 const BACKEND_URL = (DEAD_BACKENDS.has(configuredBackend) ? DEFAULT_BACKEND : configuredBackend || DEFAULT_BACKEND).replace(/\/$/, "");

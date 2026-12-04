@@ -388,6 +388,7 @@ const logger = pino({ level: "warn" });
 const app = express();
 const ALLOWED_ORIGINS = [
   "https://deusfiel.onrender.com",
+  "https://deusfieloficial.onrender.com",
   "https://deusfielbak.onrender.com",
   "http://localhost:5173",
   "http://localhost:8080",
@@ -791,12 +792,11 @@ ${systemMsg.content}` }
         }
       } else {
         const errText = await resp.text().catch(() => "");
-        // 401 = key expired, 403 = forbidden - don't retry other models
-        if (resp.status === 401 || resp.status === 403) {
-          attempts.push({ ok: false, provider: "zen", model, status: resp.status, error: `Auth failed: ${errText.slice(0, 200)}` });
-          return { ok: false, provider: "zen", error: `Zen auth failed (${resp.status})`, attempts };
-        }
+        // 401/403 = key expired - registrar e continuar para próximo provider na chain
         attempts.push({ ok: false, provider: "zen", model, status: resp.status, error: errText.slice(0, 200) });
+        if (resp.status === 401 || resp.status === 403) {
+          // Não retorna cedo - deixa o loop de modelos terminar e callAI tentar próximo provider
+        }
       }
     } catch (e) {
       attempts.push({ ok: false, provider: "zen", model, error: e?.message || String(e) });
