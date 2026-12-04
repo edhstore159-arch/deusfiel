@@ -2216,8 +2216,9 @@ async function callAI(messagesPayload, options = {}) {
     }
     try {
       const result = await fn();
+      // Coleta tentativas internas do provider (mesmo em falha)
+      result.attempts?.forEach((a) => attempts.push(a));
       if (result.ok) {
-        result.attempts?.forEach((a) => attempts.push(a));
         console.log(`[callAI] ✅ ${providerName} OK`);
         return result;
       }
