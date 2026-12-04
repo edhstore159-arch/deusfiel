@@ -2043,32 +2043,39 @@ async function callPollinations(messagesPayload, options = {}) {
     .filter((m) => m.role !== "system")
     .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }));
   const patchedSystem = systemMsg
-    ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno. Resposta curta e natural (máx 3 frases).\n\n${systemMsg.content}` }
+    ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno. Resposta curta, natural e empática (máx 4 frases). Use o contexto do histórico.\n\n${systemMsg.content}` }
     : null;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 45000);
-  try {
-    const resp = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: "openai-fast",
-        messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
-        temperature: 0.7,
-        max_tokens: 600,
-      }),
-    });
-    clearTimeout(timeout);
-    if (!resp.ok) throw new Error(`Pollinations ${resp.status}`);
-    const data = await resp.json();
-    let reply = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
-    if (!reply) throw new Error("Pollinations resposta vazia");
-    return { ok: true, provider: "pollinations", endpoint: "text.pollinations.ai", model: "openai-fast", reply: sanitizeOllamaReply(reply, options.userText), attempts: [{ ok: true, provider: "pollinations", reply: reply.slice(0, 200) }] };
-  } catch (e) {
-    clearTimeout(timeout);
-    return { ok: false, provider: "pollinations", error: e?.message || String(e) };
+
+  // Tenta até 3 vezes com backoff
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const resp = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: "openai-fast",
+          messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
+          temperature: 0.7,
+          max_tokens: 800,
+        }),
+      });
+      clearTimeout(timeout);
+      if (!resp.ok) throw new Error(`Pollinations ${resp.status}`);
+      const data = await resp.json();
+      let reply = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
+      if (!reply) throw new Error("Pollinations resposta vazia");
+      console.log(`[Pollinations] Tentativa ${attempt} OK - ${reply.slice(0, 100)}...`);
+      return { ok: true, provider: "pollinations", endpoint: "text.pollinations.ai", model: "openai-fast", reply: sanitizeOllamaReply(reply, options.userText), attempts: [{ ok: true, provider: "pollinations", reply: reply.slice(0, 200) }] };
+    } catch (e) {
+      clearTimeout(timeout);
+      console.warn(`[Pollinations] Tentativa ${attempt} falhou:`, e?.message || String(e));
+      if (attempt < 3) await new Promise(r => setTimeout(r, 2000 * attempt));
+    }
   }
+  return { ok: false, provider: "pollinations", error: "Todas as 3 tentativas falharam" };
 }
 
 async function callHermesCloud(messagesPayload, systemPrompt) {
@@ -2155,7 +2162,19 @@ async function callAI(messagesPayload, options = {}) {
   // Determina ordem de prioridade dos providers baseada em créditos do Emergent
   const providerPriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
 
-  console.log(`[callAI] Provider priority: ${providerPriority.join(" → ")}`);
+  // Filtra apenas providers que têm as keys/config necessárias
+  const availableProviders = providerPriority.filter(p => {
+    switch (p) {
+      case 'zen': return Boolean(ZEN_API_KEY);
+      case 'fcc': return FCC_ENABLED;
+      case 'openrouter': return Boolean(OPENROUTER_API_KEY);
+      case 'emergent': return Boolean(EMERGENT_API_KEY);
+      case 'pollinations': return true; // sem key necessária
+      default: return false;
+    }
+  });
+
+  console.log(`[callAI] Providers disponíveis: ${availableProviders.join(" → ")} (prioridade: ${providerPriority.join(" → ")})`);
 
   // Helper para tentar um provider
   async function tryProvider(providerName, fn) {
@@ -2166,47 +2185,42 @@ async function callAI(messagesPayload, options = {}) {
       const result = await fn();
       if (result.ok) {
         result.attempts?.forEach((a) => attempts.push(a));
+        console.log(`[callAI] ✅ ${providerName} OK`);
         return result;
       }
+      console.warn(`[callAI] ❌ ${providerName} falhou:`, result.error);
     } catch (e) {
       const errorMsg = e?.message || String(e);
       attempts.push({ ok: false, provider: providerName, error: errorMsg });
       recordAutoReply({ step: "ai_provider_fail", provider: providerName, error: errorMsg });
+      console.warn(`[callAI] 💥 ${providerName} erro:`, errorMsg);
     }
     return null;
   }
 
-  // Executa providers na ordem de prioridade dinâmica
-  for (const provider of providerPriority) {
+  // Executa providers na ordem de prioridade dinâmica (apenas os disponíveis)
+  for (const provider of availableProviders) {
     let result = null;
 
     switch (provider) {
       case 'zen':
-        if (ZEN_API_KEY) {
-          result = await tryProvider('zen', () => callZen(messagesPayload, options));
-        }
+        result = await tryProvider('zen', () => callZen(messagesPayload, options));
         break;
 
       case 'fcc':
-        if (FCC_ENABLED) {
-          result = await tryProvider('claude-fcc', async () => {
-            const reply = await callClaudeFCC(messagesPayload, systemPrompt);
-            const cleaned = sanitizeOllamaReply(reply, options.userText);
-            return { ok: true, provider: "claude-fcc", endpoint: FCC_BASE_URL, model: FCC_MODEL, reply: cleaned, attempts: [] };
-          });
-        }
+        result = await tryProvider('claude-fcc', async () => {
+          const reply = await callClaudeFCC(messagesPayload, systemPrompt);
+          const cleaned = sanitizeOllamaReply(reply, options.userText);
+          return { ok: true, provider: "claude-fcc", endpoint: FCC_BASE_URL, model: FCC_MODEL, reply: cleaned, attempts: [] };
+        });
         break;
 
       case 'openrouter':
-        if (OPENROUTER_API_KEY) {
-          result = await tryProvider('openrouter', () => callOpenRouter(messagesPayload, options));
-        }
+        result = await tryProvider('openrouter', () => callOpenRouter(messagesPayload, options));
         break;
 
       case 'emergent':
-        if (EMERGENT_API_KEY) {
-          result = await tryProvider('emergent', () => chatEmergent(messagesPayload, { ...options, allowEmergent: true }));
-        }
+        result = await tryProvider('emergent', () => chatEmergent(messagesPayload, { ...options, allowEmergent: true }));
         break;
 
       case 'pollinations':
@@ -2217,6 +2231,7 @@ async function callAI(messagesPayload, options = {}) {
     if (result) return result;
   }
 
+  console.error(`[callAI] TODOS OS PROVIDERS FALHARAM. Tentativas:`, attempts);
   return { ok: false, error: "Todos os providers falharam.", attempts, ...attempts[attempts.length - 1] };
 }
 
@@ -2458,18 +2473,46 @@ function buildLocalLegalReply(jid, userText, contactName) {
   const userTurns = history.filter((m) => m.role === "user").length + 1;
   const name = String(contactName || "cliente").split(" ")[0];
   const txt = String(userText || "").toLowerCase();
+
+  // Detecção de intenções (mesmo sem IA)
   if (userAskedTemporalInfo(txt)) return buildTemporalAnswer();
   if (userAskedOfficeInfo(txt)) return buildOfficeInfoReply();
   if (isThanksMessage(txt)) return buildThanksReply(history, name);
   if (isHandoffRequest(txt)) return buildHandoffReply(name);
-  if (/urgente|pris[aã]o|audi[eê]ncia|prazo|intima[cç][aã]o|mandado|medida protetiva/.test(txt)) {
-    return `${name}, entendi a urgência. Vou sinalizar seu caso para a equipe agora; por favor me envie sua cidade/estado e um resumo breve do que aconteceu.`;
-  }
+
+  // Palavras-chave de urgência/área
+  const isUrgent = /urgente|pris[aã]o|audi[eê]ncia|prazo|intima[cç][aã]o|mandado|medida protetiva/.test(txt);
+  const isFamily = /div[oó]rcio|guarda|pens[aã]o|invent[aá]rio|uni[aã]o est[aá]vel|heran[cç]a|filh[oa]/.test(txt);
+  const isBanking = /banco|empr[eé]stimo|financiamento|cart[aã]o|juros|negativação|nome sujo|superendividamento/.test(txt);
+  const isLabor = /trabalho|demiss[aã]o|horas extras|fgts|ass[eé]dio|rescis[aã]o|clt/.test(txt);
+  const isSocial = /aposentadoria|aux[íi]lio|benef[íi]cio|inss|previdenci[aá]rio|bpc|loas/.test(txt);
+  const isConsumer = /consumidor|produto|servi[cç]o|defeito|garantia|cdc|pr[aá]tica abusiva/.test(txt);
+
+  // Saudação inicial
   if (userTurns <= 1) return OFFICIAL_GREETING;
-  if (userTurns === 2) return "Entendi. Quando isso aconteceu e qual foi o principal prejuízo ou preocupação para você?";
-  if (userTurns === 3) return "Certo. Existe algum prazo, audiência, notificação ou urgência nas próximas 24 a 72 horas?";
-  if (userTurns === 4) return "Obrigado. Para direcionar corretamente, qual é sua cidade e estado?";
-  return "Perfeito, já registrei as informações iniciais. Um advogado do escritório vai analisar e entrar em contato para orientar os próximos passos e agendar a consulta.";
+
+  // Resposta contextual baseada em palavras-chave
+  if (userTurns === 2) {
+    if (isUrgent) return `${name}, entendo a urgência. Para te orientar melhor, me conta: o que aconteceu exatamente e há algum prazo ou audiência marcada?`;
+    if (isFamily) return `${name}, compreendo. Questões de família são delicadas. Me explica: envolve divórcio, guarda, pensão ou inventário?`;
+    if (isBanking) return `${name}, problemas com banco são comuns. É sobre empréstimo, cartão, juros abusivos ou negativação indevida?`;
+    if (isLabor) return `${name}, entendi. É sobre demissão, horas extras, FGTS ou assédio no trabalho?`;
+    if (isSocial) return `${name}, questões previdenciárias. É sobre aposentadoria, auxílio-doença, BPC ou revisão de benefício?`;
+    if (isConsumer) return `${name}, entendi. Problema com produto, serviço ou prática abusiva de empresa?`;
+    return `${name}, entendi sua situação. Para eu direcionar melhor: me conta em uma frase o que aconteceu e qual sua maior preocupação agora?`;
+  }
+
+  if (userTurns === 3) {
+    if (isUrgent) return `${name}, anotei a urgência. Existe documentação (intimação, notificação, contrato)? Se tiver, me avisa que a gente organiza.`;
+    return `${name}, certo. Há algum prazo, audiência ou urgência nas próximas 24 a 72 horas?`;
+  }
+
+  if (userTurns === 4) {
+    return `${name}, obrigado. Para encaminhar para o advogado da área certa, qual é sua cidade e estado?`;
+  }
+
+  // Após 4 turnos: encaminha para agendamento
+  return `${name}, perfeito — já tenho o básico. Um advogado da área vai analisar e a gente entra em contato para agendar a consulta e orientar os próximos passos. Qual melhor horário pra você (manhã/tarde)?`;
 }
 
 function queueAutoReply(jid, reply, meta = {}) {
