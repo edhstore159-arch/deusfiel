@@ -384,7 +384,22 @@ const AUTO_REPLY_RECENT_WINDOW_MS = Number(process.env.AUTO_REPLY_RECENT_WINDOW_
 const logger = pino({ level: "warn" });
 
 const app = express();
-app.use(cors({ origin: true }));
+const ALLOWED_ORIGINS = [
+  "https://deusfiel.onrender.com",
+  "https://deusfielbak.onrender.com",
+  "http://localhost:5173",
+  "http://localhost:8080",
+  "http://localhost:3000",
+];
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS: Origin ${origin} not allowed`));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-internal-token", "x-instance"],
+}));
 app.use(express.json({ limit: "5mb" }));
 
 // ===== AUTH ENDPOINTS (para fallback do AuthContext) =====
