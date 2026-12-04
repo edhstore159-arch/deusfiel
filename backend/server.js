@@ -2080,35 +2080,6 @@ async function callPollinations(messagesPayload, options = {}) {
     ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno. Resposta curta, natural e empática (máx 4 frases). Use o contexto do histórico.\n\n${systemMsg.content}` }
     : null;
 
-  // Tenta até 3 vezes com backoff
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
-    try {
-      const resp = await fetch("https://text.pollinations.ai/openai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: "openai-fast",
-          messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
-          temperature: 0.7,
-          max_tokens: 800,
-        }),
-      });
-      clearTimeout(timeout);
-      if (!resp.ok) throw new Error(`Pollinations ${resp.status}`);
-      const data = await resp.json();
-      let reply = String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
-      if (!reply) throw new Error("Pollinations resposta vazia");
-      console.log(`[Pollinations] Tentativa ${attempt} OK - ${reply.slice(0, 100)}...`);
-      return { ok: true, provider: "pollinations", endpoint: "text.pollinations.ai", model: "openai-fast", reply: sanitizeOllamaReply(reply, options.userText), attempts: [{ ok: true, provider: "pollinations", reply: reply.slice(0, 200) }] };
-    } catch (e) {
-      clearTimeout(timeout);
-      console.warn(`[Pollinations] Tentativa ${attempt} falhou:`, e?.message || String(e));
-      if (attempt < 3) await new Promise(r => setTimeout(r, 2000 * attempt));
-    }
-  }
   const pollinationAttempts = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
     const controller = new AbortController();
