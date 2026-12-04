@@ -3,7 +3,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { loadChatConfig } from "@/kenia/storage/chatSecretary";
 
 const readBackendOverride = () => {
-  try { return (localStorage.getItem("kenia:baileys-backend-url") || "").trim().replace(/\/$/, ""); } catch { return ""; }
+  try {
+    const stored = (localStorage.getItem("kenia:baileys-backend-url") || "").trim().replace(/\/$/, "");
+    if (DEAD_BACKENDS.has(stored)) {
+      localStorage.removeItem("kenia:baileys-backend-url");
+      return "";
+    }
+    return stored;
+  } catch { return ""; }
 };
 const readBaileysInstance = () => {
   try { return (localStorage.getItem("kenia:baileys-instance") || "").trim(); } catch { return ""; }
@@ -15,6 +22,7 @@ const DEAD_BACKENDS = new Set([
   "https://deusfiel-backend.onrender.com",
   "https://deusfiel-baileys.onrender.com",
   "https://deusfiel.onrender.com",
+  "https://deusfielbak.onrender.com",
 ]);
 const configuredBackend = (readBackendOverride() || import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
 const BACKEND_URL = (DEAD_BACKENDS.has(configuredBackend) ? DEFAULT_BACKEND : configuredBackend || DEFAULT_BACKEND).replace(/\/$/, "");
@@ -1475,8 +1483,6 @@ const liveApi = axios.create({ baseURL: API });
 liveApi.interceptors.request.use((cfg) => {
   const token = localStorage.getItem("lf_token");
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
-  // Cloudflare challenge bypass - send proper User-Agent
-  cfg.headers["User-Agent"] = "Mozilla/5.0 (compatible; KêniaBot/1.0)";
   // Injeta ?instance=<nome> nas rotas Baileys para suportar múltiplos números.
   const url = String(cfg.url || "");
   if (url.startsWith("/whatsapp/baileys")) {

@@ -399,7 +399,17 @@ app.use(cors({
     callback(new Error(`CORS: Origin ${origin} not allowed`));
   },
   credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-internal-token", "x-instance"],
+}));
+// Garante que OPTIONS (preflight) seja respondido em todas as rotas
+app.options(/.*/, cors({
+  origin: (origin, callback) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS: Origin ${origin} not allowed`));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "x-internal-token", "x-instance"],
 }));
 app.use(express.json({ limit: "5mb" }));
