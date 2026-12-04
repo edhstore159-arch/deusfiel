@@ -2971,8 +2971,11 @@ async function startSock() {
       const replaced = code === DisconnectReason.connectionReplaced;
       const conflict = code === 440 || /replaced|conflict/i.test(lastError || "");
       const qrEnded = /QR refs attempts ended|QR refs/i.test(lastError || "");
-      const recoverLoggedOut = (loggedOut || qrEnded) && !manualLogoutRequested && reconnectAttempts < MAX_RECONNECT_ATTEMPTS;
-      const shouldReconnect = !manualLogoutRequested && (!loggedOut || recoverLoggedOut || conflict);
+      // loggedOut = sessão expirada definitivamente (precisa novo QR) → NÃO reconectar automaticamente
+      // qrEnded = QR code expirou, pode tentar reconectar (gera novo QR)
+      // conflict/replaced = outra instância conectou → NÃO reconectar (evita loop)
+      const recoverQrEnded = qrEnded && !manualLogoutRequested && reconnectAttempts < MAX_RECONNECT_ATTEMPTS;
+      const shouldReconnect = !manualLogoutRequested && !loggedOut && !conflict && !replaced && (recoverQrEnded || connectionState === "connecting");
       reconnectAttempts = shouldReconnect ? reconnectAttempts + 1 : 0;
       if (shouldReconnect && !reconnectingSince) reconnectingSince = Date.now();
 
