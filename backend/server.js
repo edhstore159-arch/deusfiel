@@ -1692,7 +1692,7 @@ async function saveConversationMode(jid, mode, area) {
     console.warn("[conversationMode] Save error:", e?.message);
   }
 }
-const AI_HISTORY_LIMIT = Number(process.env.AI_HISTORY_LIMIT || 8);
+const AI_HISTORY_LIMIT = Number(process.env.AI_HISTORY_LIMIT || 30);
 
 function trimAiHistory(history, limit = AI_HISTORY_LIMIT) {
   return (Array.isArray(history) ? history : [])
@@ -1706,12 +1706,13 @@ async function loadPersistedAiHistory(jid) {
   if (cached.length || !supabaseDb || !jid) return cached;
   const sessionId = `whatsapp:${jid}`;
   try {
+    // Carrega mais histórico do Supabase (baseado no novo limite maior)
     const { data, error } = await supabaseDb
       .from("conversations")
       .select("message,response,created_at")
       .eq("session_id", sessionId)
       .order("created_at", { ascending: false })
-      .limit(Math.ceil(AI_HISTORY_LIMIT / 2));
+      .limit(AI_HISTORY_LIMIT);
     if (error) throw error;
     const restored = [];
     for (const row of [...(data || [])].reverse()) {
@@ -2941,7 +2942,7 @@ async function autoReply(jid, userText, contactName) {
     : `${SECRETARIA_SYSTEM_PROMPT}\nNome do contato: ${contactName || "Cliente"}.${antiRepetitionContext}`;
   const messagesPayload = [
     { role: "system", content: systemContent },
-    ...history.slice(-10),
+    ...history.slice(-20),
     { role: "user", content: userText },
   ];
   recordAutoReply({ step: "ai_request", jid, providers: ["zen"], model: "deepseek-v4-flash-free", mode: currentMode });
