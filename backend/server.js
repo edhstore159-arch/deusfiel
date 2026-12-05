@@ -3121,6 +3121,14 @@ async function closeSock() {
 }
 
 async function startSock() {
+  // Respeita RENDER_DISABLE_BAILEYS_SPAWN — usa serviço Baileys externo
+  if (process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true") {
+    console.log("[Baileys] RENDER_DISABLE_BAILEYS_SPAWN=true — usando serviço externo, pulando socket interno");
+    connectionState = "open"; // assume externo gerencia conexão
+    starting = false;
+    return;
+  }
+
   if (starting) return;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -3487,7 +3495,7 @@ async function restartSock({ resetAuth = false } = {}) {
 
 async function ensureQrReady({ forceRenew = false } = {}) {
   const now = Date.now();
-  const status = baileysRuntimeStatus();
+  const status = await baileysRuntimeStatus();
   const qrIsFresh = currentQR && currentQRAt && now - currentQRAt < QR_RENEW_AFTER_MS;
   if (status.connected || (!forceRenew && qrIsFresh)) return status;
   if (starting && now - lastQrEnsureAt < QR_ENSURE_COOLDOWN_MS) return status;
@@ -3567,7 +3575,41 @@ const buildDeadlineNotice = (item) => {
   ].join("\n");
 };
 
-const baileysRuntimeStatus = () => {
+const baileysRuntimeStatus = async () => {
+  // Se usando serviço Baileys externo, consulta status dele
+  const externalUrl = process.env.BAILEYS_URL;
+  const internalToken = process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026";
+
+  if (externalUrl && process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true") {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch(`${externalUrl.replace(/\/$/, '')}/api/whatsapp/baileys/status`, {
+        headers: { "x-internal-token": internalToken },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (resp.ok) {
+        const data = await resp.json();
+        return {
+          ok: true,
+          connected: data.connected === true,
+          state: data.state || (data.connected ? "open" : "connecting"),
+          last_error: data.last_error || null,
+          me: data.me || null,
+          qr_available: data.qr_available || false,
+          qr_expires_in_s: data.qr_expires_in_s || null,
+          qr_timeout_s: data.qr_timeout_s || 900,
+          auth_backup_available: Boolean(supabaseDb),
+          external: true,
+        };
+      }
+    } catch (e) {
+      console.warn("[baileysRuntimeStatus] Falha ao consultar serviço externo:", e?.message);
+    }
+  }
+
+  // Fallback: status interno
   const connected = connectionState === "open" || Boolean(sock?.user && connectionState !== "logged_out");
   const qrAgeMs = currentQRAt ? Date.now() - currentQRAt : null;
   return {
@@ -3821,8 +3863,8 @@ app.get("/api/whatsapp/ai-test", async (_req, res) => {
 });
 
 // Mostra os últimos eventos do atendente automático (substitui leitura de log do Render)
-app.get("/api/whatsapp/ai-debug", (_req, res) => {
-  const status = baileysRuntimeStatus();
+app.get("/api/whatsapp/ai-debug", async (_req, res) => {
+  const status = await baileysRuntimeStatus();
   res.json({
     ollama: ollamaStatus,
     bot_enabled: whatsappConfig.bot_enabled,
@@ -3890,8 +3932,8 @@ app.put("/api/whatsapp/config", (req, res) => {
 });
 
 // ---- Diagnostics ----
-app.get("/api/whatsapp/diagnostics", (_req, res) => {
-  const status = baileysRuntimeStatus();
+app.get("/api/whatsapp/diagnostics", async (_req, res) => {
+  const status = await baileysRuntimeStatus();
   res.json({
     ok: status.connected,
     checks: [
@@ -3926,8 +3968,8 @@ app.get("/api/whatsapp/diagnostics", (_req, res) => {
 });
 
 // ---- Status ----
-app.get("/api/whatsapp/baileys/status", (_req, res) => {
-  const status = baileysRuntimeStatus();
+app.get("/api/whatsapp/baileys/status", async (_req, res) => {
+  const status = await baileysRuntimeStatus();
   // Não auto-reconectar se usuário fez logout manual (manualLogoutRequested = true indica logout intencional)
   // Só auto-gera QR se nunca conectou antes (reconnectAttempts === 0 e não fez logout manual)
   const shouldAutoReconnect = !status.connected && !status.qr_available &&
@@ -3938,8 +3980,8 @@ app.get("/api/whatsapp/baileys/status", (_req, res) => {
   res.json(status);
 });
 
-app.get("/api/whatsapp/test-connection", (_req, res) => {
-  const status = baileysRuntimeStatus();
+app.get("/api/whatsapp/test-connection", async (_req, res) => {
+  const status = await baileysRuntimeStatus();
   res.json({
     connected: status.connected,
     provider: "baileys",
@@ -3948,8 +3990,8 @@ app.get("/api/whatsapp/test-connection", (_req, res) => {
   });
 });
 
-app.post("/api/whatsapp/test-connection", (_req, res) => {
-  const status = baileysRuntimeStatus();
+app.post("/api/whatsapp/test-connection", async (_req, res) => {
+  const status = await baileysRuntimeStatus();
   res.json({
     connected: status.connected,
     provider: "baileys",
@@ -3960,7 +4002,7 @@ app.post("/api/whatsapp/test-connection", (_req, res) => {
 
 // ---- QR Code ----
 app.get("/api/whatsapp/baileys/qr", async (_req, res) => {
-  let status = baileysRuntimeStatus();
+  let status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     status = await ensureQrReady({ forceRenew: true });
   }
@@ -3969,7 +4011,7 @@ app.get("/api/whatsapp/baileys/qr", async (_req, res) => {
 });
 
 app.get("/api/whatsapp/qr", async (_req, res) => {
-  let status = baileysRuntimeStatus();
+  let status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     status = await ensureQrReady({ forceRenew: true });
   }
@@ -3985,7 +4027,7 @@ app.get("/api/whatsapp/qr", async (_req, res) => {
 });
 
 app.get("/api/whatsapp/qr/image", async (_req, res) => {
-  const status = baileysRuntimeStatus();
+  const status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     await ensureQrReady({ forceRenew: true });
   }
