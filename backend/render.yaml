@@ -36,9 +36,9 @@ services:
       - key: RENDER_DISABLE_BAILEYS_SPAWN
         value: "true"
       # URL do sidecar Baileys (preenchido automaticamente pelo Render após deploy)
-      # Use o nome do serviço: deusfiel-baileys
+      # Serviço real: baileys-service-lvcj
       - key: BAILEYS_URL
-        value: https://deusfiel-baileys.onrender.com
+        value: https://baileys-service-lvcj.onrender.com
       # Webhook interno para o Baileys chamar
       - key: BACKEND_WEBHOOK
         value: https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys
