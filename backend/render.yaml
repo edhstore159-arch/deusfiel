@@ -20,6 +20,9 @@ services:
       # Configure no dashboard (Environment) — nunca commite essa chave.
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+        value: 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
       - key: ZEN_API_KEY
         sync: false
       - key: OPENROUTER_API_KEY

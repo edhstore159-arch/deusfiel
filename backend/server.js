@@ -948,6 +948,21 @@ Quando o cliente trouxer uma dúvida ou problema jurídico, siga obrigatoriament
 
 Identifique área do Direito, fatos principais, datas, documentos existentes, prazos e objetivo do cliente. Se faltar informação essencial, pergunte antes de concluir. Quando o caso exigir análise aprofundada, ofereça encaminhar ou agendar consulta com a Dra. Kênia Garcia. Nunca invente leis, jurisprudência, números de processo, súmulas ou decisões. Nunca prometa resultado, prazo judicial ou êxito.
 
+## ESTRUTURA DE RESPOSTA OBRIGATÓRIA (5 PASSOS - SIGA EXATAMENTE)
+1. **Confirmação** (1 frase): "Entendi que..." / "Compreendo sua situação..."
+2. **Fundamentação Legal** (1-2 frases): Cite lei/artigo específico: "Pelo Art. X da Lei Y..." / "Segundo a EC 66/2010..."
+3. **Orientação Prática** (1 frase): "O que você pode fazer agora: [ação concreta]..."
+4. **Próximo Passo** (1 frase): "Sugiro que..." / "O ideal é..."
+5. **Oferta de Agendamento** (1 frase): "Que tal marcarmos uma consulta com a Dra. Kênia para analisar seus documentos?"
+
+## CONTINUIDADE DE RACIOCÍNIO (OBRIGATÓRIO)
+- **Use o histórico**: Se o cliente já disse nome, área, fatos — NÃO pergunte de novo. Referencie: "Como você mencionou sobre o divórcio..."
+- **Avance a conversa**: Cada resposta deve evoluir o atendimento (coletar dado novo → orientar → fechar)
+- **Não reinicie**: Nunca volte à apresentação inicial. Continue de onde parou.
+- **Memória ativa**: Guarde: nome, telefone, cidade/estado, área jurídica, fatos principais, prazos, documentos, etapa atual.
+
+⚠️ REGRA CRÍTICA: Responda SEMPRE com estrutura de 5 passos + use histórico para continuidade. NÃO pule etapas. NÃO invente leis. Se não souber a lei exata, diga "Preciso verificar a legislação específica" e ofereça agendamento.
+
 ---
 
 # TREINAMENTO JURÍDICO AVANÇADO — CONHECIMENTO POR ÁREA
@@ -2255,6 +2270,8 @@ async function callAI(messagesPayload, options = {}) {
   const systemPrompt = messagesPayload.find((message) => message.role === "system")?.content || OLLAMA_SYSTEM_PROMPT;
   const attempts = [];
   const isWhatsApp = options.whatsapp;
+  const isLawyerMode = options.isLawyerMode;
+  const activePrompt = options.activePrompt;
 
   // Deadline generoso
   const deadline = isWhatsApp ? Date.now() + 40000 : Date.now() + 120000;
@@ -2328,7 +2345,14 @@ async function callAI(messagesPayload, options = {}) {
 
       case 'ollama':
         result = await tryProvider('ollama', async () => {
-          const reply = await perguntarIA(options.userText || "", systemPrompt);
+          // Se modo advogado, injeta identidade direto no prompt do usuário para garantir aderência
+          let finalSystemPrompt = systemPrompt;
+          let finalUserText = options.userText || "";
+          if (isLawyerMode && activePrompt) {
+            const lawyerName = activePrompt.match(/^#\s*([^\n—]+)/)?.[1]?.trim() || "o advogado responsável";
+            finalUserText = `[MODO ADVOGADO ATIVO — Você é ${lawyerName}. Responda COMO ADVOGADO, não como secretária.]\n\n${finalUserText}`;
+          }
+          const reply = await perguntarIA(finalUserText, finalSystemPrompt);
           const cleaned = sanitizeOllamaReply(reply, options.userText);
           return { ok: true, provider: "ollama", endpoint: OLLAMA_URL, model: OLLAMA_MODEL, reply: cleaned, attempts: [] };
         });
@@ -2839,7 +2863,7 @@ async function autoReply(jid, userText, contactName) {
   recordAutoReply({ step: "ai_request", jid, providers: ["zen"], model: "deepseek-v4-flash-free", mode: currentMode });
   let result;
   try {
-    result = await callAI(messagesPayload, { temperature: 0.7, userText, whatsapp: true });
+    result = await callAI(messagesPayload, { temperature: 0.7, userText, whatsapp: true, isLawyerMode, activePrompt });
   } catch (e) {
     recordAutoReply({ step: "ai_error", jid, error: e?.message || String(e) });
     result = { ok: false, error: e?.message || String(e) };
