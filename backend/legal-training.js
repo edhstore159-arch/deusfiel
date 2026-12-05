@@ -228,11 +228,11 @@ export async function getProviderPriority(emergentKey, fccEnabled) {
   const hasEmergentCredits = await checkEmergentCredits(emergentKey);
 
   if (hasEmergentCredits) {
-    // NVIDIA first for testing Nemotron
-    return ['nvidia', 'ollama', 'zen', 'fcc', 'openrouter', 'emergent', 'pollinations'];
+    // Emergent tem crédito: usa ordem padrão (Ollama primeiro para não depender de API key externa)
+    return ['ollama', 'nvidia', 'zen', 'fcc', 'openrouter', 'emergent', 'pollinations'];
   } else {
-    // Emergent SEM crédito: prioriza NVIDIA para teste
-    console.log("[Provider Priority] Priorizando NVIDIA (Nemotron) para teste");
-    return ['nvidia', 'ollama', 'zen', 'fcc', 'openrouter', 'pollinations']; // Emergent removido da cadeia
+    // Emergent SEM crédito: prioriza FCC local
+    console.log("[Provider Priority] Emergent sem créditos — priorizando Ollama/FCC local");
+    return ['ollama', 'nvidia', 'zen', 'fcc', 'openrouter', 'pollinations']; // Emergent removido da cadeia
   }
 }
