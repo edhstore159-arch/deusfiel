@@ -220,10 +220,10 @@ export async function getProviderPriority(emergentKey, fccEnabled) {
 
   if (hasEmergentCredits) {
     // Emergent tem crédito: usa ordem padrão
-    return ['zen', 'nvidia', 'fcc', 'openrouter', 'emergent', 'ollama', 'pollinations'];
+    return ['zen', 'ollama', 'nvidia', 'fcc', 'openrouter', 'emergent', 'pollinations'];
   } else {
     // Emergent SEM crédito: prioriza FCC local
     console.log("[Provider Priority] Emergent sem créditos — priorizando FCC local");
-    return ['zen', 'nvidia', 'fcc', 'openrouter', 'ollama', 'pollinations']; // Emergent removido da cadeia
+    return ['zen', 'ollama', 'nvidia', 'fcc', 'openrouter', 'pollinations']; // Emergent removido da cadeia
   }
 }
