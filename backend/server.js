@@ -749,6 +749,11 @@ const ZEN_API_KEY = process.env.ZEN_API_KEY || "";
 const ZEN_BASE_URL = "https://opencode.ai/zen/v1/chat/completions";
 const ZEN_MODELS = ["big-pickle", "deepseek-v4-flash-free", "nemotron-3-ultra-free"];
 
+// ---- NVIDIA Nemotron (via NVIDIA API) ----
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || process.env.NEMOTRON_API_KEY || "";
+const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_MODEL = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra";
+
 async function callZen(messagesPayload, options = {}) {
   if (!ZEN_API_KEY) return { ok: false, provider: "zen", error: "ZEN_API_KEY ausente" };
   const systemMsg = messagesPayload.find((m) => m.role === "system");
@@ -803,6 +808,55 @@ ${systemMsg.content}` }
     }
   }
   return { ok: false, provider: "zen", error: "Todos os modelos Zen falharam", attempts };
+}
+
+
+// ---- NVIDIA Nemotron (via NVIDIA API) ----
+async function callNVIDIA(messagesPayload, options = {}) {
+  if (!NVIDIA_API_KEY) return { ok: false, provider: "nvidia", error: "NVIDIA_API_KEY ausente" };
+  const systemMsg = messagesPayload.find((m) => m.role === "system");
+  const apiMessages = messagesPayload
+    .filter((m) => m.role !== "system")
+    .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
+  const attempts = [];
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.whatsapp ? 15000 : 30000);
+    const patchedSystem = systemMsg
+      ? { role: "system", content: `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio, análise ou passos de pensamento. Resposta curta (máx 3 frases). A resposta deve parecer uma mensagem natural de WhatsApp de uma secretária jurídica.
+
+${systemMsg.content}` }
+      : null;
+    const body = {
+      model: NVIDIA_MODEL,
+      messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
+      temperature: 0.3,
+      max_tokens: options.whatsapp ? 400 : 800,
+      top_p: 0.9,
+    };
+    const resp = await fetch(NVIDIA_BASE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${NVIDIA_API_KEY}` },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    clearTimeout(timeout);
+    if (resp.ok) {
+      const data = await resp.json();
+      let reply = String(data?.choices?.[0]?.message?.content || "").replace(/questions[\s\S]*?<\/think>/giu, "").trim();
+      reply = reply.replace(/^(Okay|Let me|So|Now|Right|Well|Hmm|I need|I should|First|The user)[,.]?\s+(the user|said|says|mentioned|wants|needs|is|wants me|said ")[\s\S]*/i, "").trim();
+      if (reply) {
+        attempts.push({ ok: true, provider: "nvidia", model: NVIDIA_MODEL, reply: reply.slice(0, 200) });
+        return { ok: true, provider: "nvidia", endpoint: NVIDIA_BASE_URL, model: NVIDIA_MODEL, reply: sanitizeOllamaReply(reply, options.userText), attempts };
+      }
+    } else {
+      const errText = await resp.text().catch(() => "");
+      attempts.push({ ok: false, provider: "nvidia", model: NVIDIA_MODEL, status: resp.status, error: errText.slice(0, 200) });
+    }
+  } catch (e) {
+    attempts.push({ ok: false, provider: "nvidia", model: NVIDIA_MODEL, error: e?.message || String(e) });
+  }
+  return { ok: false, provider: "nvidia", error: "NVIDIA Nemotron falhou", attempts };
 }
 
 
@@ -2212,6 +2266,7 @@ async function callAI(messagesPayload, options = {}) {
   const availableProviders = providerPriority.filter(p => {
     switch (p) {
       case 'zen': return Boolean(ZEN_API_KEY);
+      case 'nvidia': return Boolean(NVIDIA_API_KEY);
       case 'fcc': return FCC_ENABLED;
       case 'openrouter': return Boolean(OPENROUTER_API_KEY);
       case 'emergent': return Boolean(EMERGENT_API_KEY);
@@ -2253,6 +2308,10 @@ async function callAI(messagesPayload, options = {}) {
     switch (provider) {
       case 'zen':
         result = await tryProvider('zen', () => callZen(messagesPayload, options));
+        break;
+
+      case 'nvidia':
+        result = await tryProvider('nvidia', () => callNVIDIA(messagesPayload, options));
         break;
 
       case 'fcc':
