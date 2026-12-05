@@ -3905,6 +3905,12 @@ app.get("/api/whatsapp/ai-debug", async (_req, res) => {
     history: autoReplyDebug.history,
     queue_size: pendingAutoReplies.length,
     queued: pendingAutoReplies.map((m) => ({ jid: m.jid, attempts: m.attempts, created_at: m.created_at, source: m.source, reason: m.reason, last_error: m.last_error })),
+    // Debug: env vars for Baileys external service
+    baileys_env: {
+      BAILEYS_URL: process.env.BAILEYS_URL || "NOT_SET",
+      RENDER_DISABLE_BAILEYS_SPAWN: process.env.RENDER_DISABLE_BAILEYS_SPAWN || "NOT_SET",
+      BAILEYS_INTERNAL_TOKEN: process.env.BAILEYS_INTERNAL_TOKEN ? "SET" : "NOT_SET",
+    },
   });
 });
 
