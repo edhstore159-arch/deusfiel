@@ -939,6 +939,7 @@ Trate todas as informações do cliente com sigilo, discrição e profissionalis
 - Evite respostas longas, frias, repetitivas ou mecânicas.
 - Adapte o tom ao estado emocional do cliente e demonstre atenção ao caso relatado.
 - Nunca use inglês nem expressões como "Okay", "the user", "let me" ou "I need".
+- **Emojis**: Use com moderação e quando adequado 😊 ⚖️ 📋 ✅ 🤝 — transmita acolhimento e profissionalismo.
 
 ---
 
@@ -1657,6 +1658,40 @@ const judgeReportsStore = new Map(); // jid -> { report, conversation, created_a
 
 const aiHistory = new Map(); // jid -> [{role, content}]
 const conversationMode = new Map(); // jid -> "secretary" | "lawyer"
+
+// Persist conversation mode to Supabase (survives restarts)
+async function loadConversationMode(jid) {
+  if (!supabaseDb || !jid) return "secretary";
+  const sessionId = `whatsapp:${jid}`;
+  try {
+    const { data, error } = await supabaseDb
+      .from("conversations")
+      .select("metadata")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    const mode = data?.metadata?.mode;
+    if (mode === "lawyer" || mode === "secretary") return mode;
+  } catch {}
+  return "secretary";
+}
+
+async function saveConversationMode(jid, mode, area) {
+  if (!supabaseDb || !jid) return;
+  const sessionId = `whatsapp:${jid}`;
+  try {
+    await supabaseDb
+      .from("conversations")
+      .upsert(
+        { session_id: sessionId, metadata: { mode, area, updated_at: new Date().toISOString() } },
+        { onConflict: "session_id", ignoreDuplicates: false }
+      );
+  } catch (e) {
+    console.warn("[conversationMode] Save error:", e?.message);
+  }
+}
 const AI_HISTORY_LIMIT = Number(process.env.AI_HISTORY_LIMIT || 8);
 
 function trimAiHistory(history, limit = AI_HISTORY_LIMIT) {
@@ -2420,15 +2455,25 @@ async function generateBaseImage(prompt, preferredProvider) {
     try {
       const controller = new AbortController();
       const t = setTimeout(() => controller.abort(), 45000);
-      const resp = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1024&height=1024&nologo=true&seed=${Date.now()}`, {
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1024&height=1024&nologo=true&seed=${Date.now()}`;
+      console.log("[Pollinations Image] Requesting:", url);
+      const resp = await fetch(url, {
         signal: controller.signal, redirect: "follow",
       });
       clearTimeout(t);
+      console.log("[Pollinations Image] Response:", resp.status, resp.statusText);
       if (resp.ok) {
         const buf = await resp.arrayBuffer();
+        console.log("[Pollinations Image] Buffer size:", buf.byteLength);
         if (buf.byteLength > 5000) return { ok: true, b64: Buffer.from(buf).toString("base64"), provider: "pollinations" };
+        console.warn("[Pollinations Image] Buffer too small, likely error page");
+      } else {
+        const errText = await resp.text().catch(() => "");
+        console.error("[Pollinations Image] Error:", resp.status, errText.slice(0, 200));
       }
-    } catch {}
+    } catch (e) {
+      console.error("[Pollinations Image] Exception:", e?.message);
+    }
     return { ok: false };
   }
 
@@ -2775,30 +2820,35 @@ async function autoReply(jid, userText, contactName) {
   if (!socketAvailable) {
     recordAutoReply({ step: "socket_unavailable", jid, connectionState, willQueue: true });
   }
-  const [history] = await Promise.all([
+  const [history, persistedMode] = await Promise.all([
     loadPersistedAiHistory(jid),
-    (async () => {
-      try {
-        if (supabaseDb) {
-          const { data: evolvedRow } = await supabaseDb
-            .from("agent_prompts")
-            .select("prompt")
-            .eq("agent_type", "secretary")
-            .eq("is_active", true)
-            .order("version", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (evolvedRow?.prompt && evolvedRow.prompt.trim().length > 100 && evolvedRow.prompt.trim().length < 3000) {
-            return evolvedRow.prompt;
-          }
-        }
-      } catch {}
-      return null;
-    })(),
+    loadConversationMode(jid),
   ]);
+  // Also load evolved prompt
+  let evolvedPrompt = null;
+  try {
+    if (supabaseDb) {
+      const { data: evolvedRow } = await supabaseDb
+        .from("agent_prompts")
+        .select("prompt")
+        .eq("agent_type", "secretary")
+        .eq("is_active", true)
+        .order("version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (evolvedRow?.prompt && evolvedRow.prompt.trim().length > 100 && evolvedRow.prompt.trim().length < 3000) {
+        evolvedPrompt = evolvedRow.prompt;
+      }
+    }
+  } catch {}
   const phoneDigits = jidToPhone(jid);
 
   const firstNameCt = String(contactName || "cliente").split(" ")[0] || "cliente";
+
+  // Initialize conversationMode from persisted state (survives restarts)
+  if (!conversationMode.has(jid)) {
+    conversationMode.set(jid, persistedMode);
+  }
 
   // ---- Detecta final de conversa antes de responder ----
   const isEnding = isConversationEnding(userText);
@@ -2812,6 +2862,16 @@ async function autoReply(jid, userText, contactName) {
       generateJudgeReport(jid, history, contactName || phoneDigits || "Cliente", area).catch(() => {});
       conversationMode.delete(jid);
       conversationMode.delete(jid + ":area");
+      // Clear persisted mode on conversation end
+      if (supabaseDb) {
+        try {
+          const sessionId = `whatsapp:${jid}`;
+          await supabaseDb.from("conversations").upsert(
+            { session_id: sessionId, metadata: { mode: "secretary", area: null, updated_at: new Date().toISOString() } },
+            { onConflict: "session_id" }
+          );
+        } catch {}
+      }
     }
     return;
   }
@@ -2838,12 +2898,36 @@ async function autoReply(jid, userText, contactName) {
     const areaPrompt = buildLawyerSystemPrompt(detectedArea);
     activePrompt = areaPrompt || SECRETARIA_SYSTEM_PROMPT;
     conversationMode.set(jid + ":area", detectedArea);
+    // Persist mode change to Supabase (survives restarts)
+    saveConversationMode(jid, "lawyer", detectedArea).catch(() => {});
     console.log(`[autoReply] ${jid} ↗️  Modo advogado ativado (área: ${detectedArea})`);
   } else if (currentMode === "lawyer") {
     isLawyerMode = true;
     const storedArea = conversationMode.get(jid + ":area") || "civel";
     const areaPrompt = buildLawyerSystemPrompt(storedArea);
     activePrompt = areaPrompt || SECRETARIA_SYSTEM_PROMPT;
+    // Keep mode persisted
+    saveConversationMode(jid, "lawyer", storedArea).catch(() => {});
+  }
+
+  // Also load area from Supabase if mode is lawyer but area not in memory
+  if (isLawyerMode && !conversationMode.has(jid + ":area")) {
+    // Try to get area from last conversation metadata
+    if (supabaseDb) {
+      try {
+        const sessionId = `whatsapp:${jid}`;
+        const { data } = await supabaseDb
+          .from("conversations")
+          .select("metadata")
+          .eq("session_id", sessionId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (data?.metadata?.area) {
+          conversationMode.set(jid + ":area", data.metadata.area);
+        }
+      } catch {}
+    }
   }
 
   // ---- IA direta ----
@@ -2871,6 +2955,17 @@ async function autoReply(jid, userText, contactName) {
   const usedFallback = !result.ok;
   let rawReply = usedFallback ? buildLocalLegalReply(jid, userText, contactName) : result.reply;
   let reply = cleanRepeatedText(removeTemporalLeaks(rawReply, userText));
+
+  // Anti-repetição: se resposta é quase igual à anterior, regenera com fallback local
+  if (isNearDuplicateReply(reply, history)) {
+    console.warn("[autoReply] Resposta duplicada detectada, usando fallback local");
+    rawReply = buildLocalLegalReply(jid, userText, contactName);
+    reply = cleanRepeatedText(removeTemporalLeaks(rawReply, userText));
+    // Se ainda duplicado, usa resposta mínima não-repetitiva
+    if (isNearDuplicateReply(reply, history)) {
+      reply = buildNonRepeatingFallback(userText, contactName);
+    }
+  }
   // Parse e salva agendamento se o bloco <AGENDAMENTO> estiver presente
   try {
     const appointment = parseAppointmentBlock(rawReply);
@@ -2910,6 +3005,16 @@ async function autoReply(jid, userText, contactName) {
     generateJudgeReport(jid, fullHistory, contactName || phoneDigits || "Cliente", area).catch(() => {});
     conversationMode.delete(jid);
     conversationMode.delete(jid + ":area");
+    // Clear persisted mode on conversation end
+    if (supabaseDb) {
+      try {
+        const sessionId = `whatsapp:${jid}`;
+        await supabaseDb.from("conversations").upsert(
+          { session_id: sessionId, metadata: { mode: "secretary", area: null, updated_at: new Date().toISOString() } },
+          { onConflict: "session_id" }
+        );
+      } catch {}
+    }
   }
 
   if (sock && connectionState === "open") {
