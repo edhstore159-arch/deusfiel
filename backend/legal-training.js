@@ -228,11 +228,11 @@ export async function getProviderPriority(emergentKey, fccEnabled) {
   const hasEmergentCredits = await checkEmergentCredits(emergentKey);
 
   if (hasEmergentCredits) {
-    // NVIDIA first to test if key works
-    return ['nvidia', 'ollama', 'zen', 'fcc', 'openrouter', 'emergent', 'pollinations'];
+    // Test FCC (Claude) as primary - works without external key
+    return ['fcc', 'nvidia', 'ollama', 'zen', 'openrouter', 'emergent', 'pollinations'];
   } else {
-    // NVIDIA first to test if key works
-    console.log("[Provider Priority] Testando NVIDIA (Nemotron) como primário");
-    return ['nvidia', 'ollama', 'zen', 'fcc', 'openrouter', 'pollinations']; // Emergent removido da cadeia
+    // Test FCC first
+    console.log("[Provider Priority] Testando FCC (Claude) como primário");
+    return ['fcc', 'nvidia', 'ollama', 'zen', 'openrouter', 'pollinations'];
   }
 }
