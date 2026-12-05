@@ -3880,6 +3880,12 @@ app.get("/api/whatsapp/debug-test", (_req, res) => {
   res.json({ ok: true, message: "routing works" });
 });
 
+// Test route 2 - different path
+app.get("/api/debug-test-2", (_req, res) => {
+  console.log("[DEBUG-TEST-2] Hit debug-test-2 endpoint");
+  res.json({ ok: true, message: "routing works 2" });
+});
+
 // Mostra os últimos eventos do atendente automático (substitui leitura de log do Render)
 app.get("/api/whatsapp/ai-debug", async (_req, res) => {
   const status = await baileysRuntimeStatus();
