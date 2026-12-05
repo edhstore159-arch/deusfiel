@@ -3862,6 +3862,17 @@ app.get("/api/whatsapp/ai-test", async (_req, res) => {
   res.json({ ok: result.ok, fallback: !result.ok, ...info, result });
 });
 
+// Debug: verificar variáveis de ambiente do Baileys
+app.get("/api/whatsapp/debug-env", (_req, res) => {
+  res.json({
+    BAILEYS_URL: process.env.BAILEYS_URL || "NOT_SET",
+    RENDER_DISABLE_BAILEYS_SPAWN: process.env.RENDER_DISABLE_BAILEYS_SPAWN || "NOT_SET",
+    BAILEYS_INTERNAL_TOKEN: process.env.BAILEYS_INTERNAL_TOKEN ? "SET" : "NOT_SET",
+    BACKEND_WEBHOOK: process.env.BACKEND_WEBHOOK || "NOT_SET",
+    NODE_ENV: process.env.NODE_ENV || "NOT_SET",
+  });
+});
+
 // Mostra os últimos eventos do atendente automático (substitui leitura de log do Render)
 app.get("/api/whatsapp/ai-debug", async (_req, res) => {
   const status = await baileysRuntimeStatus();
