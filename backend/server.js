@@ -3585,7 +3585,10 @@ const baileysRuntimeStatus = async () => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       const resp = await fetch(`${externalUrl.replace(/\/$/, '')}/api/whatsapp/baileys/status`, {
-        headers: { "x-internal-token": internalToken },
+        headers: {
+          "x-internal-token": internalToken,
+          "User-Agent": "Mozilla/5.0 (compatible; KêniaBot/1.0)"
+        },
         signal: controller.signal,
       });
       clearTimeout(timeout);
