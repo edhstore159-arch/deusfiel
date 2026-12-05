@@ -4522,6 +4522,109 @@ app.post("/api/chat/message", async (req, res) => {
 
 registerAiBuilderRoutes(app);
 
+// ---- Webhook do Baileys Sidecar (recebe mensagens do WhatsApp) ----
+app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
+  try {
+    const { token, phone, jid, phone_jid, is_lid, name, text, audio_base64, audio_mime, image_base64, image_mime, image_caption, message_id, timestamp } = req.body || {};
+    if (token !== (process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026")) {
+      return res.status(401).json({ ok: false, error: "unauthorized" });
+    }
+    if (!phone || !jid || !text) {
+      return res.status(400).json({ ok: false, error: "missing fields" });
+    }
+    console.log("[webhook/baileys] mensagem recebida", { phone, jid, is_lid, text: text.slice(0, 100) });
+
+    // Normaliza JID para usar como chave nas stores
+    const normJid = String(jid).toLowerCase();
+
+    // Atualiza contato
+    upsertContact(normJid, { name: name || phone, phone, last_seen: new Date().toISOString() });
+
+    // Salva mensagem recebida
+    appendMessage(normJid, {
+      id: message_id || `msg-${Date.now()}`,
+      text,
+      from_me: false,
+      created_at: timestamp ? new Date(timestamp * 1000).toISOString() : new Date().toISOString(),
+      strategy: "incoming",
+    });
+
+    // Se bot não está habilitado, só registra
+    if (!whatsappConfig.bot_enabled) {
+      return res.json({ ok: true, queued: false, reason: "bot_disabled" });
+    }
+
+    // Processa auto-resposta (reutiliza lógica existente)
+    const history = aiHistory.get(normJid) || [];
+    history.push({ role: "user", content: text, timestamp: new Date().toISOString() });
+    if (history.length > 30) history.splice(0, history.length - 30);
+    aiHistory.set(normJid, history);
+
+    // Monta mensagens para IA
+    const systemPrompt = SECRETARIA_SYSTEM_PROMPT; // usa prompt completo da secretária
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...history.slice(-20).map((h) => ({ role: h.role, content: h.content })),
+    ];
+
+    // Chama cadeia de providers (Ollama primeiro agora)
+    const result = await callAI(messages, { userText: text });
+
+    let reply = result.ok
+      ? result.reply
+      : buildLocalLegalReply(normJid, text, name || phone);
+
+    // Anti-duplicação
+    if (isNearDuplicateReply(reply, history)) {
+      const retry = await callAI([
+        { role: "system", content: `${systemPrompt}\nCORREÇÃO OBRIGATÓRIA: a resposta candidata repetiu uma mensagem anterior. Gere uma resposta nova, curta, útil, sem saudação inicial e sem repetir perguntas já feitas.` },
+        ...history.slice(-20).map((h) => ({ role: h.role, content: h.content })),
+      ], { temperature: 0.9, userText: text });
+      if (retry.ok) reply = retry.reply;
+    }
+
+    // Envia resposta via Baileys sidecar
+    const externalUrl = process.env.BAILEYS_URL;
+    const internalToken = process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026";
+    let sent = false;
+    if (externalUrl) {
+      try {
+        const resp = await fetch(`${externalUrl.replace(/\/$/, '')}/send-text`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-internal-token": internalToken,
+            "User-Agent": "Mozilla/5.0 (compatible; KêniaBot/1.0)"
+          },
+          body: JSON.stringify({ phone, jid, text: reply }),
+        });
+        if (resp.ok) sent = true;
+        else console.warn("[webhook/baileys] send-text failed:", resp.status, await resp.text());
+      } catch (e) {
+        console.warn("[webhook/baileys] send-text error:", e?.message);
+      }
+    }
+
+    // Salva resposta no histórico
+    if (sent) {
+      history.push({ role: "assistant", content: reply, timestamp: new Date().toISOString() });
+      aiHistory.set(normJid, history);
+      appendMessage(normJid, {
+        id: `msg-${Date.now()}`,
+        text: reply,
+        from_me: true,
+        created_at: new Date().toISOString(),
+        strategy: "auto_reply",
+      });
+    }
+
+    res.json({ ok: true, queued: sent, provider: result.provider || "local", reply: reply.slice(0, 200) });
+  } catch (e) {
+    console.error("[webhook/baileys] error:", e);
+    res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
 // ---- Fallback /api/* ----
 app.all("/api/*splat", (_req, res) => res.json(ok({ fallback: true })));
 
