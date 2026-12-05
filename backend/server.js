@@ -3864,6 +3864,7 @@ app.get("/api/whatsapp/ai-test", async (_req, res) => {
 
 // Debug: verificar variáveis de ambiente do Baileys
 app.get("/api/whatsapp/debug-env", (_req, res) => {
+  console.log("[DEBUG-ENV] Hit debug-env endpoint");
   res.json({
     BAILEYS_URL: process.env.BAILEYS_URL || "NOT_SET",
     RENDER_DISABLE_BAILEYS_SPAWN: process.env.RENDER_DISABLE_BAILEYS_SPAWN || "NOT_SET",
@@ -3871,6 +3872,12 @@ app.get("/api/whatsapp/debug-env", (_req, res) => {
     BACKEND_WEBHOOK: process.env.BACKEND_WEBHOOK || "NOT_SET",
     NODE_ENV: process.env.NODE_ENV || "NOT_SET",
   });
+});
+
+// Test route to verify routing works
+app.get("/api/whatsapp/debug-test", (_req, res) => {
+  console.log("[DEBUG-TEST] Hit debug-test endpoint");
+  res.json({ ok: true, message: "routing works" });
 });
 
 // Mostra os últimos eventos do atendente automático (substitui leitura de log do Render)
