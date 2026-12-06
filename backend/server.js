@@ -2207,7 +2207,7 @@ async function callPollinations(messagesPayload, options = {}) {
         body: JSON.stringify({
           model: "openai-fast",
           messages: patchedSystem ? [patchedSystem, ...apiMessages] : apiMessages,
-          temperature: 0.7,
+          temperature: typeof options.temperature === "number" ? options.temperature : 0.7,
           max_tokens: 800,
         }),
       });
@@ -4582,6 +4582,10 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
         ...history.slice(-20).map((h) => ({ role: h.role, content: h.content })),
       ], { temperature: 0.9, userText: text });
       if (retry.ok) reply = retry.reply;
+      // Se a nova resposta ainda repete uma anterior, usa resposta alternativa
+      if (isNearDuplicateReply(reply, history)) {
+        reply = buildNonRepeatingFallback(text, name || phone);
+      }
     }
 
     // Envia resposta via Baileys sidecar
@@ -4606,10 +4610,10 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
       }
     }
 
-    // Salva resposta no histórico
+    // Salva resposta no histórico (mesmo se o envio falhar, para não repetir na próxima)
+    history.push({ role: "assistant", content: reply, timestamp: new Date().toISOString() });
+    aiHistory.set(normJid, history);
     if (sent) {
-      history.push({ role: "assistant", content: reply, timestamp: new Date().toISOString() });
-      aiHistory.set(normJid, history);
       appendMessage(normJid, {
         id: `msg-${Date.now()}`,
         text: reply,
