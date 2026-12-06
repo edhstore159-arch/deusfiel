@@ -2136,7 +2136,7 @@ async function callOpenRouter(messagesPayload, options = {}) {
   const attempts = [];
 
   // Se model especificado em options, usar apenas ele; senão iterar lista livre
-  const modelsToTry = options.model ? [options.model] : OPENROUTER_FREE_MODELS;
+  const modelsToTry = options.model ? [options.model] : [process.env.OPENROUTER_MODEL || "nvidia/nemotron-3-ultra-550b-a55b:free", ...OPENROUTER_FREE_MODELS];
 
   for (const model of modelsToTry) {
     try {
@@ -2313,7 +2313,9 @@ async function callAI(messagesPayload, options = {}) {
   const deadline = isWhatsApp ? Date.now() + 40000 : Date.now() + 120000;
 
   // Determina ordem de prioridade dos providers baseada em créditos do Emergent
-  const providerPriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
+  const basePriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
+  // Ordem desejada: Claude (FCC) primeiro, depois OpenRouter (Nemotron), depois os demais
+  const providerPriority = ["fcc", "openrouter", ...basePriority.filter((p) => p !== "fcc" && p !== "openrouter")];
 
   // Filtra apenas providers que têm as keys/config necessárias
   const availableProviders = providerPriority.filter(p => {
@@ -2387,6 +2389,14 @@ async function callAI(messagesPayload, options = {}) {
           if (isLawyerMode && activePrompt) {
             const lawyerName = activePrompt.match(/^#\s*([^\n—]+)/)?.[1]?.trim() || "o advogado responsável";
             finalUserText = `[MODO ADVOGADO ATIVO — Você é ${lawyerName}. Responda COMO ADVOGADO, não como secretária.]\n\n${finalUserText}`;
+          }
+          // Inclui o histórico recente: o Ollama recebia só a última mensagem e repetia respostas
+          const convo = messagesPayload.filter((m) => m.role !== "system");
+          const prior = convo.slice(0, -1).slice(-8)
+            .map((m) => `${m.role === "assistant" ? "Secretária" : "Cliente"}: ${String(m.content || "").slice(0, 500)}`)
+            .join("\n");
+          if (prior) {
+            finalUserText = `Conversa até agora:\n${prior}\n\nNova mensagem do cliente: ${finalUserText}\n\nResponda apenas à nova mensagem, sem repetir o que já foi dito e sem repetir a saudação.`;
           }
           const reply = await perguntarIA(finalUserText, finalSystemPrompt);
           const cleaned = sanitizeOllamaReply(reply, options.userText);
@@ -3288,7 +3298,6 @@ async function startSock() {
         replaced,
         conflict,
         qrEnded,
-        recoverLoggedOut,
         shouldReconnect,
         attempts: reconnectAttempts,
         error: lastError
@@ -4001,6 +4010,22 @@ app.get("/api/whatsapp/diagnostics", async (_req, res) => {
   });
 });
 
+// ---- Baileys externo (Railway): repassa QR e comandos quando o socket interno está desligado ----
+const useExternalBaileys = () => Boolean(process.env.BAILEYS_URL) && process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true";
+async function externalBaileys(path, method = "GET") {
+  const base = String(process.env.BAILEYS_URL).replace(/\/$/, "");
+  const resp = await fetch(`${base}/api/whatsapp/baileys${path}`, {
+    method,
+    headers: {
+      "x-internal-token": process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026",
+      "User-Agent": "Mozilla/5.0 (compatible; KêniaBot/1.0)",
+    },
+    signal: AbortSignal.timeout(20000),
+  });
+  const data = await resp.json().catch(() => ({}));
+  return { ok: resp.ok, status: resp.status, data };
+}
+
 // ---- Status ----
 app.get("/api/whatsapp/baileys/status", async (_req, res) => {
   const status = await baileysRuntimeStatus();
@@ -4036,6 +4061,14 @@ app.post("/api/whatsapp/test-connection", async (_req, res) => {
 
 // ---- QR Code ----
 app.get("/api/whatsapp/baileys/qr", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try {
+      const { data } = await externalBaileys("/qr");
+      return res.json({ qr: data.qr || null, raw: data.qr_raw || null, ok: true, connected: data.connected === true, state: data.state, qr_expires_in_s: data.qr_expires_in_s ?? null, external: true });
+    } catch (e) {
+      return res.status(502).json({ ok: false, connected: false, qr: null, error: e?.message });
+    }
+  }
   let status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     status = await ensureQrReady({ forceRenew: true });
@@ -4045,6 +4078,14 @@ app.get("/api/whatsapp/baileys/qr", async (_req, res) => {
 });
 
 app.get("/api/whatsapp/qr", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try {
+      const { data } = await externalBaileys("/qr");
+      return res.json({ connected: data.connected === true, qr: data.qr || null, state: data.state, qr_expires_in_s: data.qr_expires_in_s ?? null, qr_timeout_s: 60 });
+    } catch (e) {
+      return res.status(502).json({ connected: false, qr: null, error: e?.message });
+    }
+  }
   let status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     status = await ensureQrReady({ forceRenew: true });
@@ -4061,6 +4102,17 @@ app.get("/api/whatsapp/qr", async (_req, res) => {
 });
 
 app.get("/api/whatsapp/qr/image", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try {
+      const { data } = await externalBaileys("/qr");
+      const m = /^data:image\/png;base64,(.+)$/.exec(data.qr || "");
+      if (!m) return res.status(404).send("No QR available");
+      res.setHeader("Content-Type", "image/png");
+      return res.send(Buffer.from(m[1], "base64"));
+    } catch (e) {
+      return res.status(502).send(e?.message || "erro");
+    }
+  }
   const status = await baileysRuntimeStatus();
   if (!status.connected && (!currentQR || (currentQRAt && Date.now() - currentQRAt > QR_RENEW_AFTER_MS))) {
     await ensureQrReady({ forceRenew: true });
@@ -4115,6 +4167,10 @@ app.post("/api/whatsapp/send-direct", async (req, res) => {
 });
 
 app.post("/api/whatsapp/baileys/reconnect", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try { const r = await externalBaileys("/refresh", "POST"); return res.status(r.ok ? 200 : 502).json({ ok: r.ok, external: true, ...r.data }); }
+    catch (e) { return res.status(502).json({ ok: false, error: e?.message }); }
+  }
   try {
     const status = await restartSock({ resetAuth: false });
     res.json(ok(status));
@@ -4124,6 +4180,10 @@ app.post("/api/whatsapp/baileys/reconnect", async (_req, res) => {
 });
 
 app.post("/api/whatsapp/baileys/restart", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try { const r = await externalBaileys("/reconnect", "POST"); return res.status(r.ok ? 200 : 502).json({ ok: r.ok, external: true, ...r.data }); }
+    catch (e) { return res.status(502).json({ ok: false, error: e?.message }); }
+  }
   try {
     const status = await restartSock({ resetAuth: true });
     res.json(ok(status));
@@ -4165,6 +4225,10 @@ async function doLogout() {
 }
 
 app.post("/api/whatsapp/logout", async (_req, res) => {
+  if (useExternalBaileys()) {
+    try { const r = await externalBaileys("/logout", "POST"); return res.status(r.ok ? 200 : 502).json({ ok: r.ok, external: true, ...r.data }); }
+    catch (e) { return res.status(502).json({ ok: false, error: e?.message }); }
+  }
   try {
     const status = await doLogout();
     res.json(ok(status));
@@ -4174,6 +4238,10 @@ app.post("/api/whatsapp/logout", async (_req, res) => {
 });
 
 app.post("/api/whatsapp/baileys/logout", async (req, res) => {
+  if (useExternalBaileys()) {
+    try { const r = await externalBaileys("/logout", "POST"); return res.status(r.ok ? 200 : 502).json({ ok: r.ok, external: true, ...r.data }); }
+    catch (e) { return res.status(502).json({ ok: false, error: e?.message }); }
+  }
   try {
     const status = await doLogout();
     res.json(ok(status));
