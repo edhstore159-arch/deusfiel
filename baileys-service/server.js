@@ -1,7 +1,6 @@
-
 /**
  * Baileys WhatsApp Sidecar for LegalFlow / Espírito Santo AI
- * - Connects to WhatsApp via QR (Baileys)
+ * - Connects to Whahttps://github.com/edhstore159-arch/deusfiel/tree/maintsApp via QR (Baileys)
  * - Exposes minimal HTTP API for the FastAPI backend
  * - Forwards inbound messages to the backend webhook
  *
@@ -440,7 +439,7 @@ app.post(`${BAILEYS_PREFIX}/logout`, authMiddleware, async (_req, res) => {
 app.post("/restart", authMiddleware, async (_req, res) => {
   try {
     if (sock) {
-      try { await sock.end(); } catch (_)
+      try { await sock.end(); } catch (_) {}
     }
     const fs = require("fs");
     try {
