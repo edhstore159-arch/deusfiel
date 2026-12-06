@@ -1,3 +1,4 @@
+
 /**
  * Baileys WhatsApp Sidecar for LegalFlow / Espírito Santo AI
  * - Connects to WhatsApp via QR (Baileys)
@@ -121,6 +122,8 @@ async function startSock() {
     // Para retransmissão de mensagens: retornamos undefined (Baileys aceita)
     getMessage: async () => undefined,
     retryRequestDelayMs: 350,
+    // ← ADICIONADO: força imprimir QR no terminal/logs
+    printQRInTerminal: true,
   });
 
   sock = currentSock;
@@ -437,7 +440,7 @@ app.post(`${BAILEYS_PREFIX}/logout`, authMiddleware, async (_req, res) => {
 app.post("/restart", authMiddleware, async (_req, res) => {
   try {
     if (sock) {
-      try { await sock.end(); } catch (_) {}
+      try { await sock.end(); } catch (_)
     }
     const fs = require("fs");
     try {
