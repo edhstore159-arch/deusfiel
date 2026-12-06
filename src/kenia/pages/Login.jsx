@@ -59,7 +59,7 @@ function DailyPromise() {
 }
 
 const HERO_IMG =
-  "https://customer-assets.emergentagent.com/job_nude-gold-dashboard/artifacts/3q8ey4x2_5.IMG_8848.jpg";
+  "/assets/escritorio-hero.jpg";
 const LOGO_IMG =
   "https://customer-assets.emergentagent.com/job_nude-gold-dashboard/artifacts/ckw9kwam_IMG-20241228-WA0003.jpg";
 
@@ -171,49 +171,70 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-background flex" data-testid="login-page">
-      {/* Hero — editorial split */}
+      {/* Hero — with Dra. Kênia image */}
       <div
-        className="hidden lg:flex lg:w-1/2 relative overflow-hidden"
-        data-testid="login-hero"
+        className="relative z-10 max-w-7xl mx-auto px-6 md:px-12 lg:px-16"
       >
-        <img
-          src={HERO_IMG}
-          alt="Escritório de advocacia"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-nude-900/80 via-nude-900/40 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-nude-900 via-transparent to-transparent" />
-
-        <div className="relative z-10 w-full p-12 flex flex-col justify-between text-nude-50">
-          <Link to="/" className="flex items-center gap-4" data-testid="login-logo-desktop">
+        <div class="-mx-6 md:-mx-12 lg:-mx-16 mb-10 overflow-hidden bg-brown-dark xl:hidden">
+          <div class="relative h-[520px] md:h-[640px] lg:h-[720px]">
             <img
-              src={LOGO_IMG}
-              alt="Kênia Garcia Advocacia"
-              className="w-14 h-14 rounded-md object-cover shadow-md shadow-gold-900/30 ring-1 ring-gold-300/40"
+              src={HERO_IMG}
+              alt="Dra. Kênia Garcia - Advogada"
+              className="w-full h-full object-cover object-[center_10%] brightness-110 md:object-[center_15%] lg:object-[center_12%]"
+              loading="eager"
             />
-            <div>
-              <div className="font-serif text-2xl leading-none tracking-tight">
-                Kênia Garcia
-              </div>
-              <div className="overline text-gold-300 mt-1.5">Advocacia · IA</div>
-            </div>
-          </Link>
-
-          <div className="max-w-lg animate-fade-up">
-            <div className="overline text-gold-300 mb-5">Estúdio Jurídico Inteligente</div>
-            <h2 className="font-serif text-5xl leading-[1.05] tracking-tight text-nude-50">
-              Onde a <em className="text-gold-300 not-italic">tradição</em> encontra a
-              <br />
-              <span className="italic text-gold-200">inteligência</span>.
-            </h2>
-            <div className="gold-divider my-8" />
-            <p className="font-serif italic text-lg text-nude-100/90 leading-relaxed">
-              "Mas recebereis poder, ao descer sobre vós o Espírito Santo."
-            </p>
-            <p className="overline text-gold-300 mt-3">Atos 1:8</p>
+            <div className="absolute inset-0 bg-gradient-to-t from-brown-dark/65 via-transparent to-transparent"></div>
           </div>
-
-          <div className="overline text-nude-200/60">© 2026 Kênia Garcia Advocacia</div>
+        </div>
+        <div className="flex items-start xl:min-h-screen xl:items-center">
+          <div className="max-w-xl">
+            <h1 className="font-heading text-5xl md:text-6xl lg:text-7xl font-light text-cream leading-tight mb-6">
+              Justice with <em className="italic text-gold-gradient not-italic">faith</em>,
+              <br />
+              <span className="text-gold-gradient">compassion</span>
+              and <span className="text-gold-gradient underline decoration-1 underline-offset-8">purpose</span>.
+            </h1>
+            <p className="text-cream-muted text-lg md:text-xl max-w-lg mb-10 leading-relaxed font-light">
+              +15 years of experience in Family & Estate Law, Social Security and Banking Law. Personalized service throughout Brazil.
+            </p>
+            <a
+              href="https://wa.me/5564999881043?text=Hello%2C%20I%20would%20like%20to%20schedule%20a%20consultation."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-[#8b6914] to-[#e8d090] text-primary-foreground font-medium rounded-sm hover:from-[#7a5c10] hover:to-[#d4bc7c] transition-all duration-300 tracking-wide text-sm cursor-pointer"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                className="lucide lucide-message-circle"
+              >
+                <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path>
+              </svg>
+              TALK TO A SPECIALIST
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                className="lucide lucide-arrow-right"
+              >
+                <path d="M5 12h14"></path>
+                <path d="m12 5 7 7-7 7"></path>
+              </svg>
+            </a>
+          </div>
         </div>
       </div>
 

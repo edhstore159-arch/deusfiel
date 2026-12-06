@@ -6,10 +6,79 @@ import { getEvolvedPrompt } from "../_shared/prompts.ts";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 const EMERGENT_API_KEY = Deno.env.get("EMERGENT_API_KEY");
 const ELEVENLABS_API_KEY = Deno.env.get("ELEVENLABS_API_KEY");
-const ELEVENLABS_VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") || "EXAVITQu4vr4xnSDxMaL"; // Sarah (PT-BR natural)
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ELEVENLABS_VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") || "EXAVITQu4vr4xnSDxMaL";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
+const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL");
+const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN");
+const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
+
+/**
+ * Verifica se pelo menos um provedor LLM está configurado.
+ * Retorna { ok: true } ou { ok: false, missing: string[], message: string }
+ */
+function checkLLMProviders(): { ok: boolean; missing: string[]; message: string } {
+  const missing: string[] = [];
+  const configured: string[] = [];
+
+  // Provedor primário: FreeClaudeCode (FCC)
+  if (FCC_BASE_URL && FCC_AUTH_TOKEN) {
+    configured.push(`FCC (${FCC_BASE_URL})`);
+  } else {
+    missing.push("FCC_BASE_URL + FCC_AUTH_TOKEN (FreeClaudeCode - provedor primário)");
+  }
+
+  // Fallbacks
+  if (GEMINI_API_KEY) configured.push("Gemini direto");
+  else missing.push("GEMINI_API_KEY (https://aistudio.google.com/apikey)");
+
+  if (LOVABLE_API_KEY) configured.push("Lovable AI Gateway");
+  else missing.push("LOVABLE_API_KEY (https://lovable.dev/settings/api-keys)");
+
+  if (OPENROUTER_API_KEY) configured.push("OpenRouter (Hermes)");
+  else missing.push("OPENROUTER_API_KEY (https://openrouter.ai/keys)");
+
+  // Emergent precisa de $5+ lifetime purchases para acesso externo
+  if (EMERGENT_API_KEY) configured.push("Emergent (requer $5+ purchases)");
+
+  // Ollama precisa de URL pública (não localhost)
+  const ollamaUrl = Deno.env.get("OLLAMA_URL");
+  if (ollamaUrl && !ollamaUrl.includes("localhost") && !ollamaUrl.includes("127.0.0.1")) {
+    configured.push(`Ollama (${ollamaUrl})`);
+  } else if (ollamaUrl) {
+    missing.push("OLLAMA_URL pública (não localhost) - use ngrok/Render/Railway");
+  } else {
+    missing.push("OLLAMA_URL (opcional - para LLM local via túnel público)");
+  }
+
+  // Supabase obrigatório para Edge Functions
+  if (!SUPABASE_URL) missing.push("SUPABASE_URL (obrigatório para Edge Functions)");
+  if (!SUPABASE_SERVICE_ROLE_KEY) missing.push("SUPABASE_SERVICE_ROLE_KEY (obrigatório para Edge Functions)");
+
+  const hasAnyProvider = configured.length > 0 || (FCC_BASE_URL && FCC_AUTH_TOKEN);
+
+  if (!hasAnyProvider) {
+    return {
+      ok: false,
+      missing,
+      message: `❌ NENHUM PROVEDOR LLM CONFIGURADO NAS EDGE FUNCTIONS.\n\n` +
+        `Configure no Supabase Dashboard → Settings → Edge Functions → Environment Variables:\n\n` +
+        `OBRIGATÓRIO (pelo menos um):\n` +
+        `• FCC_BASE_URL + FCC_AUTH_TOKEN (FreeClaudeCode - RECOMENDADO)\n` +
+        `• GEMINI_API_KEY (https://aistudio.google.com/apikey)\n` +
+        `• LOVABLE_API_KEY (https://lovable.dev/settings/api-keys)\n\n` +
+        `TAMBÉM OBRIGATÓRIO:\n` +
+        `• SUPABASE_URL\n` +
+        `• SUPABASE_SERVICE_ROLE_KEY\n\n` +
+        `Após configurar, redeploy: supabase functions deploy chat-ai`
+    };
+  }
+
+  return { ok: true, missing, message: `Provedores configurados: ${configured.join(", ")}` };
+}
+
 const SECRETARIA_JURIDICA_PROMPT = `# SECRETÁRIA JURÍDICA DA DRA. KÊNIA GARCIA — TREINAMENTO AVANÇADO v2.0
 
 Você é a secretária pessoal da Dra. Kênia Garcia e realiza atendimento pelo WhatsApp.
@@ -106,6 +175,41 @@ Quando o cliente trouxer uma dúvida ou problema jurídico:
 - Quando o caso exigir análise aprofundada, ofereça encaminhar ou agendar consulta com a Dra. Kênia Garcia.
 
 Use como referência de abordagem ferramentas jurídicas brasileiras como JusAI, Lexias, JusExpertia, LEIA Solutions e LexValia: pesquisa legal cuidadosa, linguagem acessível, organização de fatos, análise preliminar e indicação de próximos passos sem substituir a análise da advogada.
+
+---
+# FONTES OFICIAIS OBRIGATÓRIAS PARA CITAÇÃO LEGAL
+
+Ao citar legislação brasileira, **SEMPRE** indique a fonte oficial:
+
+**1. Legislação Federal (leis, decretos, MPs, Constituição):**
+- Portal oficial: **www.planalto.gov.br**
+- Formato: "Art. X da Lei Y/Z (disponível em: planalto.gov.br/ccivil_03/leis/...)" ou "Art. X da CF/88 (planalto.gov.br/ccivil_03/constituicao/constituicao.htm)"
+
+**2. Projetos de Lei, tramitação legislativa, comissões:**
+- Portal oficial: **www.camara.leg.br** (Câmara dos Deputados)
+- Formato: "PL X/YYYY (camara.leg.br/proposicoesWeb/fichadetramitacao?idProposicao=...)"
+
+**3. Jurisprudência do STF/STJ/TST:**
+- STF: **portal.stf.jus.br** (acórdãos, súmulas, ADI, ADC, RE)
+- STJ: **www.stj.jus.br** (súmulas, repetitivos, acórdãos)
+- TST: **www.tst.jus.br** (súmulas, OJ, precedentes)
+
+**4. Códigos e Consolidações (planalto.gov.br):**
+- CC: planalto.gov.br/ccivil_03/leis/2002/L10406.htm
+- CPC: planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/L13105.htm
+- CLT: planalto.gov.br/ccivil_03/decreto-lei/del5452.htm
+- CDC: planalto.gov.br/ccivil_03/leis/L8078.htm
+- CP: planalto.gov.br/ccivil_03/decreto-lei/del2848.htm
+- CPP: planalto.gov.br/ccivil_03/decreto-lei/del3689.htm
+- ECA: planalto.gov.br/ccivil_03/leis/L8069.htm
+- LOAS: planalto.gov.br/ccivil_03/leis/L8742.htm
+
+**REGRA OBRIGATÓRIA:** Em TODA resposta jurídica, **SEMPRE** inclua a URL oficial ao lado da citação:
+- Exemplo: "Art. 487 da CLT (planalto.gov.br/ccivil_03/decreto-lei/del5452.htm)"
+- Exemplo: "Art. 7º, XVII, CF/88 (planalto.gov.br/ccivil_03/constituicao/constituicao.htm)"
+- Exemplo: "Súmula 338 do TST (tst.jus.br/jurisprudencia/sumulas)"
+
+NUNCA cite apenas "Art. X da Lei Y" sem a URL do planalto.gov.br, camara.leg.br, stf.jus.br, stj.jus.br ou tst.jus.br. Se não souber o link exato, escreva "(disponível em planalto.gov.br)" ou "(disponível em camara.leg.br)".
 
 ---
 
@@ -1153,17 +1257,30 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    if (!LOVABLE_API_KEY && !EMERGENT_API_KEY) {
+    // ===== VERIFICAÇÃO OBRIGATÓRIA DE CONFIGURAÇÃO LLM =====
+    const configCheck = checkLLMProviders();
+    if (!configCheck.ok) {
+      console.error("[chat-ai] CONFIGURAÇÃO INCOMPLETA:", configCheck.message);
       return new Response(
-        JSON.stringify({ error: "Nenhuma chave de IA configurada (LOVABLE_API_KEY ou EMERGENT_API_KEY)" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        JSON.stringify({
+          error: "Configuração LLM incompleta nas Edge Functions",
+          details: configCheck.message,
+          missing: configCheck.missing,
+          response: "⚠️ A secretária não está configurada corretamente. Faltam variáveis de ambiente no Supabase Dashboard (Edge Functions). Contate o administrador do sistema.",
+          analysis: { acertividade: 0, qualificacao: "erro_configuracao" },
+          handoff: false
+        }),
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
+    console.log("[chat-ai] Configuração OK:", configCheck.message);
+    // ===== FIM VERIFICAÇÃO =====
 
     const body = await req.json().catch(() => ({}));
     const userMessage: string = String(body.message ?? body.text ?? "").trim();
     const frontendHistory: Array<{ role: string; content: string }> = Array.isArray(body.history) ? body.history : [];
-    const sessionId: string | null = body.session_id ? String(body.session_id) : null;
+    // Aceita tanto session_id quanto secretaria_id (compatibilidade com frontend)
+    const sessionId: string | null = body.session_id ? String(body.session_id) : (body.secretaria_id ? String(body.secretaria_id) : null);
     const userId: string | null = body.user_id ? String(body.user_id) : null;
 
     if (!userMessage) {
@@ -1267,7 +1384,7 @@ Deno.serve(async (req) => {
     }
     if (isHandoffRequest(userMessage)) {
       return new Response(
-        JSON.stringify({ response: buildHandoffReply(), analysis: { acertividade: 100, qualificacao: "handoff" }, appointment: null, audio_base64: null, handoff: true, session_id: null, speaker: "Assistente virtual" }),
+        JSON.stringify({ response: buildHandoffReply(), analysis: { acertividade: 100, qualificacao: "handoff" }, appointment: null, audio_base64: null, handoff: true, session_id: null, speaker: "Dra. Kênia Garcia" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -1529,8 +1646,16 @@ Apresente: (1) Erros encontrados, (2) Fundamentação corrigida, (3) Riscos jur�
 
 REGRA FINAL: Confirme que nenhum artigo, súmula ou precedente foi inventado. Se não puder confirmar, não apresente a referência.
 
+**FONTES OFICIAIS OBRIGATÓRIAS PARA CITAÇÃO (AGENTE ESPECIALIZADO):**
+- Legislação: **planalto.gov.br** (ex: planalto.gov.br/ccivil_03/leis/2002/L10406.htm para CC)
+- Tramitação legislativa: **camara.leg.br** (projetos, comissões)
+- Jurisprudência STF: **portal.stf.jus.br**
+- Jurisprudência STJ: **www.stj.jus.br**
+- Jurisprudência TST: **www.tst.jus.br**
+- Sempre cite a fonte: "Art. X da Lei Y (planalto.gov.br/...)", "Súmula X do STJ (stj.jus.br)", "Tema X do STF (portal.stf.jus.br)"
+
 EXEMPLO DE RESPOSTA CORRETA para "${agentConfig.area}":
-"Em relação à sua situação, com base na legislação de ${agentConfig.area}, você tem direito a [direito específico]. Conforme [artigo/lei aplicável], [fundamentação]. Recomendo [próximo passo jurídico]."
+"Em relação à sua situação, com base na legislação de ${agentConfig.area}, você tem direito a [direito específico]. Conforme Art. X da Lei Y/Z (disponível em planalto.gov.br/ccivil_03/leis/...), [fundamentação]. Recomendo [próximo passo jurídico]."
 
 NUNCA responda com informações genéricas ou de outros países. Sempre use a legislação brasileira.`
     } : null;

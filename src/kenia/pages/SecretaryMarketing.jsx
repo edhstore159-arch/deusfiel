@@ -139,7 +139,7 @@ export default function SecretaryMarketing() {
 
       const finalSession = {
         ...updated,
-        messages: [...updated.messages, { role: "assistant", content: `📊 **Avaliação — ${data.score}/100**\n\n${data.feedback || ""}\n\n✅ **Pontos fortes:**\n${(data.strengths || []).map((s) => "• " + s).join("\n") || "• Nenhum identificado"}\n\n⚠️ **Melhorar:**\n${(data.weaknesses || []).map((w) => "• " + w).join("\n") || "• Nenhum identificado"}\n\n📋 **Checklist Padrão Real:**\n${rpcLines || "• Sem verificação disponível"}\n\n💡 **Dicas:**\n${(data.tips || []).map((t) => "• " + t).join("\n") || ""}${data.improved_response ? `\n\n📝 **Resposta Padrão Real:**\n${data.improved_response}` : ""}` }],
+        messages: [...updated.messages, { role: "assistant", content: `📊 **Avaliação — ${data.score}/100**\n\n${data.feedback || ""}\n\n✅ **Pontos fortes:**\n${(data.strengths || []).map((s) => "• " + s).join("\n") || "• Nenhum identificado"}\n\n⚠️ **Pontos a Melhorar:**\n${(data.weaknesses || []).map((w) => "• " + w).join("\n") || "• Nenhum identificado"}\n\n📋 **Checklist Padrão Real:**\n${rpcLines || "• Sem verificação disponível"}\n\n💡 **Dicas:**\n${(data.tips || []).map((t) => "• " + t).join("\n") || ""}${data.improved_response ? `\n\n📝 **Resposta Padrão Real:**\n${data.improved_response}` : ""}` }],
         score: data.score,
       };
       setCurrentSession(finalSession);
@@ -165,7 +165,7 @@ export default function SecretaryMarketing() {
     try {
       const lastEval = currentSession.messages.find((m) => m.content?.includes("📊 **Avaliação"));
       const feedback = lastEval?.content || "";
-      const weaknessesMatch = feedback.match(/⚠️ \*\*Melhorar:\*\*\n([\s\S]*?)(?=\n\n|$)/);
+      const weaknessesMatch = feedback.match(/⚠️ \*\*Pontos a Melhorar:\*\*\n([\s\S]*?)(?=\n\n|$)/);
       const tipsMatch = feedback.match(/💡 \*\*Dicas:\*\*\n([\s\S]*?)(?=\n\n|$)/);
       const weaknesses = weaknessesMatch ? weaknessesMatch[1].split("\n").filter((l) => l.startsWith("• ")).map((l) => l.slice(2)) : [];
       const tips = tipsMatch ? tipsMatch[1].split("\n").filter((l) => l.startsWith("• ")).map((l) => l.slice(2)) : [];
@@ -181,16 +181,13 @@ export default function SecretaryMarketing() {
           tips,
         },
       });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
+      if (error) throw new Error(String(error.message || "Erro desconhecido"));
+      if (data?.error) throw new Error(String(data.error));
       setImproveModal({ open: true, improved_prompt: data.improved_prompt || "", changes: data.changes || [], reasoning: data.reasoning || "" });
     } catch (e) {
       console.error("[improvePrompt] error:", e);
-      const rawMsg = e?.message || String(e || "Erro desconhecido");
-      const msg = rawMsg.includes("non-2xx")
-        ? "Falha ao conectar com IA. Verifique sua conexão e tente novamente."
-        : rawMsg;
-      toast.error("Erro ao melhorar prompt: " + String(msg));
+      const msg = e instanceof Error ? e.message : String(e || "Erro desconhecido");
+      toast.error("Erro ao melhorar prompt: " + msg);
     } finally {
       setImproving(false);
     }
@@ -702,7 +699,7 @@ export default function SecretaryMarketing() {
               <Button size="sm" variant="outline" onClick={improvePrompt} disabled={improving || !currentSession?.score}
                 className="w-full text-xs gap-1.5 border-purple-200 hover:bg-purple-50 text-purple-700">
                 {improving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                Melhorar Prompt da Secretária
+                Otimizar Prompt da Secretária
               </Button>
               <Button size="sm" variant="outline" onClick={generatePDF}
                 className="w-full text-xs gap-1.5 border-blue-200 hover:bg-blue-50 text-blue-700">
@@ -752,7 +749,7 @@ export default function SecretaryMarketing() {
                 <Button size="sm" variant="outline" onClick={improvePrompt} disabled={improving || !currentSession?.score}
                   className="w-full text-xs gap-1.5 border-purple-200 hover:bg-purple-50 text-purple-700">
                   {improving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                  Melhorar Prompt
+                  Otimizar Prompt
                 </Button>
                 <Button size="sm" variant="outline" onClick={generatePDF}
                   className="w-full text-xs gap-1.5 border-blue-200 hover:bg-blue-50 text-blue-700">
@@ -765,14 +762,14 @@ export default function SecretaryMarketing() {
         )}
       </div>
 
-      {/* Modal Melhorar Prompt */}
+      {/* Modal Otimizar Prompt */}
       {improveModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setImproveModal({ ...improveModal, open: false })}>
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-4 py-3 border-b">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-600" />
-                <h3 className="text-sm font-semibold">Prompt Melhorado da Secretária</h3>
+                <h3 className="text-sm font-semibold">Prompt Otimizado da Secretária</h3>
               </div>
               <button onClick={() => setImproveModal({ ...improveModal, open: false })} className="p-1 hover:bg-muted rounded">
                 <X className="w-4 h-4" />

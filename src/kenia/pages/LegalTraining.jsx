@@ -1249,7 +1249,43 @@ function LegalTraining() {
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao melhorar sentença: ${msg}`);
+      toast.error(`Erro ao melhorar: ${msg}`);
+    } finally {
+      setImprovingJudgeSentence(false);
+    }
+  };
+
+  // Judge action: Improve the last assistant response
+  const improveJudgeSentence = async () => {
+    if (!currentSession || currentSession.mode !== "judge" || improvingJudgeSentence) return;
+    const lastAssistantMsg = [...currentSession.messages].reverse().find((m) => m.role === "assistant");
+    if (!lastAssistantMsg) return;
+    const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user");
+    const caseContext = lastUserMsg?.content || "";
+
+    setImprovingJudgeSentence(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("training-ai", {
+        body: {
+          action: "improve_judge_sentence",
+          mode: "judge",
+          area: currentSession.area || area,
+          case_text: caseContext,
+          response: lastAssistantMsg.content,
+        },
+      });
+
+      if (error) throw new Error(error.message);
+      if (data?.corrected_response) {
+        setImprovedJudgeSentence(data.corrected_response);
+        setShowImprovedJudgeSentence(true);
+        toast.success("Sentença melhorada gerada!");
+      } else {
+        toast.error("Não foi possível melhorar a sentença");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(`Erro ao melhorar: ${msg}`);
     } finally {
       setImprovingJudgeSentence(false);
     }
@@ -1672,7 +1708,7 @@ function LegalTraining() {
               {showConfig ? "Configurar Treino" : "Análise de Argumentação"}
             </span>
             {!showConfig && currentSession && (
-              <Button size="sm" variant="outline" onClick={() => { const w = window.open("","_blank"); const title = currentSession?.case_data?.title || "Análise"; const modeLabel = currentSession.mode === "lawyer" ? "Advogado" : currentSession.mode === "secretary" ? "Secretaria" : "Juiz"; const score = currentSession.score != null ? `Score: ${currentSession.score}/100` : ""; const evalText = currentSession.evaluation?.criteria?.map((c) => `${c.name}: ${c.score}/${c.max}`).join("\n") || ""; const weaknesses = currentSession.evaluation?.weaknesses?.join("\n") || ""; const strengths = currentSession.evaluation?.strengths?.join("\n") || ""; const corrected = correctedData?.corrected_response || ""; w.document.write(`<html><head><title>${title}</title><style>body{font-family:serif;max-width:700px;margin:40px auto;padding:20px;line-height:1.8;color:#333}h1{font-size:18px;border-bottom:2px solid #1e40af;padding-bottom:8px}h2{font-size:14px;color:#1e40af;margin-top:20px}.meta{font-size:12px;color:#666;margin-bottom:20px}pre{white-space:pre-wrap;font-size:12px;background:#f5f5f5;padding:10px;border-radius:4px}.score{font-size:24px;font-weight:bold;color:#166534}.tag{display:inline-block;background:#e0e7ff;padding:2px 8px;border-radius:4px;font-size:11px}</style></head><body><h1>${title}</h1><div class="meta">Modo: ${modeLabel} | ${score}</div>${corrected ? `<h2>Resposta Corrigida</h2><pre>${corrected.replace(/</g,"&lt;")}</pre>` : ""}${evalText ? `<h2>Avaliação</h2><pre>${evalText}</pre>` : ""}${strengths ? `<h2>Pontos Fortes</h2><pre>${strengths}</pre>` : ""}${weaknesses ? `<h2>Melhorar</h2><pre>${weaknesses}</pre>` : ""}<hr><p style="font-size:11px;color:#666;margin-top:20px;font-style:italic">Gerado por DeusFiel - Dra. Kênia Garcia</p></body></html>`); w.document.close(); setTimeout(() => w.print(), 400); }} className="ml-auto h-7 text-[10px]">
+              <Button size="sm" variant="outline" onClick={() => { const w = window.open("","_blank"); const title = currentSession?.case_data?.title || "Análise"; const modeLabel = currentSession.mode === "lawyer" ? "Advogado" : currentSession.mode === "secretary" ? "Secretaria" : "Juiz"; const score = currentSession.score != null ? `Score: ${currentSession.score}/100` : ""; const evalText = currentSession.evaluation?.criteria?.map((c) => `${c.name}: ${c.score}/${c.max}`).join("\n") || ""; const weaknesses = currentSession.evaluation?.weaknesses?.join("\n") || ""; const strengths = currentSession.evaluation?.strengths?.join("\n") || ""; const corrected = correctedData?.corrected_response || ""; w.document.write(`<html><head><title>${title}</title><style>body{font-family:serif;max-width:700px;margin:40px auto;padding:20px;line-height:1.8;color:#333}h1{font-size:18px;border-bottom:2px solid #1e40af;padding-bottom:8px}h2{font-size:14px;color:#1e40af;margin-top:20px}.meta{font-size:12px;color:#666;margin-bottom:20px}pre{white-space:pre-wrap;font-size:12px;background:#f5f5f5;padding:10px;border-radius:4px}.score{font-size:24px;font-weight:bold;color:#166534}.tag{display:inline-block;background:#e0e7ff;padding:2px 8px;border-radius:4px;font-size:11px}</style></head><body><h1>${title}</h1><div class="meta">Modo: ${modeLabel} | ${score}</div>${corrected ? `<h2>Resposta Corrigida</h2><pre>${corrected.replace(/</g,"&lt;")}</pre>` : ""}${evalText ? `<h2>Avaliação</h2><pre>${evalText}</pre>` : ""}${strengths ? `<h2>Pontos Fortes</h2><pre>${strengths}</pre>` : ""}${weaknesses ? `<h2>Pontos a Melhorar</h2><pre>${weaknesses}</pre>` : ""}<hr><p style="font-size:11px;color:#666;margin-top:20px;font-style:italic">Gerado por DeusFiel - Dra. Kênia Garcia</p></body></html>`); w.document.close(); setTimeout(() => w.print(), 400); }} className="ml-auto h-7 text-[10px]">
                 <Printer className="w-3 h-3 mr-1" /> Imprimir Análise
               </Button>
             )}
@@ -2012,7 +2048,7 @@ function LegalTraining() {
                     className="flex-1 text-xs h-9"
                   >
                     {correcting ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
-                    Corrigir Auto
+                    Corrigir Resposta
                   </Button>
                   <Button
                     size="sm"
@@ -2022,7 +2058,7 @@ function LegalTraining() {
                     className="flex-1 text-xs h-9"
                   >
                     {improving ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Lightbulb className="w-4 h-4 mr-1" />}
-                    Melhorar
+                    Melhorar Argumentação
                   </Button>
                   <Button
                     size="sm"
@@ -2032,7 +2068,7 @@ function LegalTraining() {
                     className="flex-1 text-xs h-9"
                   >
                     {improvingPrompt ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Target className="w-4 h-4 mr-1" />}
-                    Melhorar Prompt
+                    Otimizar Prompt
                   </Button>
                 </div>
 
@@ -2060,7 +2096,7 @@ function LegalTraining() {
                     )}
                     {currentSession.evaluation?.weaknesses?.length > 0 && (
                       <div className="mt-2">
-                        <div className="text-[10px] font-medium text-red-700 mb-1">Melhorar:</div>
+                        <div className="text-[10px] font-medium text-red-700 mb-1">Pontos a Melhorar:</div>
                         {currentSession.evaluation.weaknesses.map((w, i) => (
                           <div key={i} className="text-[10px] text-muted-foreground">• {w}</div>
                         ))}
@@ -2088,7 +2124,7 @@ function LegalTraining() {
                           )}
                           {secEval.weaknesses?.length > 0 && (
                             <div className="mt-2">
-                              <div className="text-[10px] font-medium text-red-700 mb-0.5">Melhorar:</div>
+                              <div className="text-[10px] font-medium text-red-700 mb-0.5">Pontos a Melhorar:</div>
                               {secEval.weaknesses.map((w, i) => (
                                 <div key={i} className="text-[10px] text-red-600">• {w}</div>
                               ))}
@@ -2145,7 +2181,7 @@ function LegalTraining() {
                             className="flex-1 text-xs h-9"
                           >
                             {secImprovingPrompt ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Target className="w-3 h-3 mr-1" />}
-                            Melhorar Prompt
+                            Otimizar Prompt
                           </Button>
                           <Button
                             size="sm"
@@ -2184,7 +2220,7 @@ function LegalTraining() {
                             className="flex-1 text-xs h-9"
                           >
                             {secCorrecting ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />}
-                            Corrigir Auto
+                            Corrigir Resposta
                           </Button>
                           <Button
                             size="sm"
@@ -2223,7 +2259,7 @@ function LegalTraining() {
                             className="flex-1 text-xs h-9"
                           >
                             {secImprovingArg ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Lightbulb className="w-3 h-3 mr-1" />}
-                            Melhorar
+                            Melhorar Argumentação
                           </Button>
                           <Button
                             size="sm"
@@ -2471,12 +2507,15 @@ function LegalTraining() {
                 )}
 
                 <div>
-                  <button
+                  <Button
+                    size="sm"
+                    variant="ghost"
                     onClick={() => setShowConfig(true)}
-                    className="text-[10px] text-muted-foreground hover:text-foreground"
+                    className="text-xs h-8"
                   >
-                    ← Voltar à configuração
-                  </button>
+                    <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                    Nova Configuração
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -2559,7 +2598,7 @@ function LegalTraining() {
                                   title="Corrigir sentença automaticamente (IA)"
                                 >
                                   <Wand2 className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">Corrigir Auto</span>
+                                  <span className="hidden sm:inline">Corrigir Sentença</span>
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -2570,7 +2609,7 @@ function LegalTraining() {
                                   title="Melhorar sentença com IA"
                                 >
                                   <Sparkles className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">Melhorar</span>
+                                  <span className="hidden sm:inline">Melhorar Sentença</span>
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -2581,7 +2620,7 @@ function LegalTraining() {
                                   title="Gerar prompt melhorado para o Juiz"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">Melhorar Prompt</span>
+                                  <span className="hidden sm:inline">Otimizar Prompt</span>
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -2741,7 +2780,7 @@ function LegalTraining() {
                     <Sparkles className="w-4 h-4 text-purple-600" />
                     <span className="text-[11px] font-medium text-purple-800">Loop de Melhoria</span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mb-2">Treinar → Melhorar → Repetir até +20%</p>
+                  <p className="text-[10px] text-muted-foreground mb-2">Treinar → Otimizar → Repetir até +20%</p>
                   {autoLoopProgress && (
                     <div className="mb-2">
                       <div className="w-full bg-gray-200 rounded-full h-1.5">
@@ -2955,7 +2994,7 @@ function LegalTraining() {
                                     title="Corrigir sentença automaticamente (IA)"
                                   >
                                     <Wand2 className="h-3 w-3" />
-                                    <span>Corrigir Auto</span>
+                                    <span>Corrigir Sentença</span>
                                   </Button>
                                   <Button
                                     variant="ghost"
@@ -2966,7 +3005,7 @@ function LegalTraining() {
                                     title="Melhorar sentença com IA"
                                   >
                                     <Sparkles className="h-3 w-3" />
-                                    <span>Melhorar</span>
+                                    <span>Melhorar Sentença</span>
                                   </Button>
                                   <Button
                                     variant="ghost"
@@ -2977,7 +3016,7 @@ function LegalTraining() {
                                     title="Gerar prompt melhorado para o Juiz"
                                   >
                                     <Edit3 className="h-3 w-3" />
-                                    <span>Melhorar Prompt</span>
+                                    <span>Otimizar Prompt</span>
                                   </Button>
                                   <Button
                                     variant="ghost"
@@ -3003,22 +3042,22 @@ function LegalTraining() {
                       <div className="flex items-center gap-3 mb-2">
                         <ScoreGauge score={currentSession.score} label="Score" />
                         <div className="flex-1 text-xs text-muted-foreground">
-                          {currentSession.score >= 80 ? "Excelente!" : currentSession.score >= 60 ? "Bom" : "Melhorar"}
+                          {currentSession.score >= 80 ? "Excelente!" : currentSession.score >= 60 ? "Bom" : "Precisa melhorar"}
                         </div>
                       </div>
                       {currentSession.evaluation?.criteria && <CriteriaList criteria={currentSession.evaluation.criteria} />}
                       <div className="mt-2 flex gap-2">
                         <Button size="sm" variant="outline" onClick={autoCorrect} disabled={correcting} className="flex-1 text-[10px] h-7">
                           {correcting ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />}
-                          Corrigir
+                          Corrigir Resposta
                         </Button>
                         <Button size="sm" variant="outline" onClick={improveArgument} disabled={improving} className="flex-1 text-[10px] h-7">
                           {improving ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Lightbulb className="w-3 h-3 mr-1" />}
-                          Melhorar
+                          Melhorar Argumentação
                         </Button>
                         <Button size="sm" variant="outline" onClick={improvePrompt} disabled={improvingPrompt} className="flex-1 text-[10px] h-7">
                           {improvingPrompt ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Target className="w-3 h-3 mr-1" />}
-                          Prompt
+                          Otimizar Prompt
                         </Button>
                       </div>
 

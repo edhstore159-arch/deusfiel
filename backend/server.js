@@ -3936,6 +3936,7 @@ app.get("/api/whatsapp/ai-providers", async (_req, res) => {
       case "fcc": return FCC_ENABLED;
       case "openrouter": return Boolean(OPENROUTER_API_KEY);
       case "emergent": return Boolean(EMERGENT_API_KEY);
+      case "ollama": return Boolean(OLLAMA_BASE_URL);
       case "pollinations": return true;
       default: return false;
     }
@@ -3948,6 +3949,7 @@ app.get("/api/whatsapp/ai-providers", async (_req, res) => {
       fcc: FCC_ENABLED,
       openrouter: Boolean(OPENROUTER_API_KEY),
       emergent: Boolean(EMERGENT_API_KEY),
+      ollama: Boolean(OLLAMA_BASE_URL),
       pollinations: true,
     },
     fccEnabled: FCC_ENABLED,

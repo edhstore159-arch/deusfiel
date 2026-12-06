@@ -4,16 +4,20 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+declare const Deno: any;
+
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
-// Configurações aumentadas para sites maiores
-const MAX_IMAGES = 120;
-const MAX_TOTAL_BYTES = 8000000; // 8MB
-const MAX_PER_IMAGE = 800000; // 800KB
-const MAX_CSS_SIZE = 500000; // 500KB
-const MAX_JS_SIZE = 1000000; // 1MB
-const PAGE_TIMEOUT = 15000; // 15s per page
-const TOTAL_TIMEOUT = 60000; // 60s total
+// Configurações para sites grandes
+const MAX_IMAGES = 500;
+const MAX_TOTAL_BYTES = 50000000; // 50MB
+const MAX_PER_IMAGE = 2000000; // 2MB
+const MAX_CSS_SIZE = 2000000; // 2MB
+const MAX_JS_SIZE = 5000000; // 5MB
+const PAGE_TIMEOUT = 30000; // 30s per page
+const TOTAL_TIMEOUT = 140000; // 140s total (Deno limit is ~150s)
+const MAX_PAGES = 100; // max pages to crawl
+const MAX_DEPTH = 3; // max crawl depth
 
 const imgMap = new Map();
 const collectedUrls = new Set();
@@ -44,8 +48,8 @@ function collectImageUrls(html, css) {
   const urls = [];
   const add = (u) => {
     if (!/^https?:/i.test(u)) return;
-    // Skip tiny images (tracking pixels, icons)
-    if (/\.(svg|gif)(?:\?|$)/i.test(u)) return;
+    // Skip tiny images (tracking pixels) but allow SVG for icons/logos
+    if (/\.(gif)(?:\?|$)/i.test(u)) return;
     if (!collectedUrls.has(u) && !imgMap.has(u)) { collectedUrls.add(u); urls.push(u); }
   };
   // Image attributes
@@ -77,7 +81,7 @@ async function downloadImages(urls) {
   const results = [];
   let downloaded = 0;
   let totalBytes = 0;
-  const batch = 12; // More parallel downloads
+  const batch = 20; // Increased parallel downloads
   for (let i = 0; i < urls.length && downloaded < MAX_IMAGES; i += batch) {
     const chunk = urls.slice(i, i + batch);
     const done = await Promise.all(chunk.map(async (u) => {
@@ -85,7 +89,7 @@ async function downloadImages(urls) {
       try {
         const r = await fetch(u, {
           headers: { "User-Agent": UA, "Referer": "https://www.google.com/", "Accept": "image/avif,image/webp,image/*,*/*;q=0.8" },
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(15000),
         });
         if (!r.ok) return null;
         const buf = await r.arrayBuffer();
@@ -93,10 +97,13 @@ async function downloadImages(urls) {
         if (totalBytes + buf.byteLength > MAX_TOTAL_BYTES) return null;
         const ct = r.headers.get("content-type") || "image/jpeg";
         const bytes = new Uint8Array(buf);
+        // Deno-compatible base64 encoding
         let bin = "";
-        const CH = 0x8000;
-        for (let j = 0; j < bytes.length; j += CH) bin += String.fromCharCode(...bytes.subarray(j, j + CH));
-        return { u, data: `data:${ct};base64,${btoa(bin)}`, size: buf.byteLength };
+        for (let j = 0; j < bytes.length; j++) {
+          bin += String.fromCharCode(bytes[j]);
+        }
+        const base64 = btoa(bin);
+        return { u, data: `data:${ct};base64,${base64}`, size: buf.byteLength };
       } catch {
         return null;
       }
@@ -193,7 +200,10 @@ async function fetchPage(url) {
         const cssText = await cr.text();
         // Remove sourceMappingURL comments that break inlining
         const cleanCss = cssText.replace(/\/\*# sourceMappingURL=[^*]*\*\//g, "");
-        css += "\n/* fonte: " + href + " */\n" + cleanCss;
+        // Only add if it doesn't exceed limit
+        if (css.length + cleanCss.length < MAX_CSS_SIZE) {
+          css += "\n/* fonte: " + href + " */\n" + cleanCss;
+        }
       }
       html = html.replace(lm[0], "");
     } catch {
@@ -206,14 +216,14 @@ async function fetchPage(url) {
   const scriptRe = /<script[^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi;
   let sm;
   let inlinedCount = 0;
-  while ((sm = scriptRe.exec(html)) !== null && inlinedCount < 15) {
+  while ((sm = scriptRe.exec(html)) !== null && inlinedCount < 30) {
     const src = sm[1];
     if (!/^https?:/i.test(src)) { scriptRe.lastIndex = sm.index + sm[0].length; continue; }
     try {
       const sr = await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(PAGE_TIMEOUT) });
       if (sr.ok) {
         const text = await sr.text();
-        if (text.length < 1000000) {
+        if (text.length < 2000000) {
           // Skip module scripts, analytics, webpack runtime
           if (/^\s*(import|export)\s/.test(text.trim()) || /webpackChunk|__webpack_require__|gtag|analytics|dataLayer|clarity|hotjar/i.test(text)) {
             scriptRe.lastIndex = sm.index + sm[0].length;
@@ -250,6 +260,61 @@ async function fetchPage(url) {
   }
 
   return { url: finalUrl, html, css, js };
+}
+
+// Truncate response to avoid payload size limits
+function truncateForResponse(obj, maxSize = 10000000) {
+  const str = JSON.stringify(obj);
+  if (str.length <= maxSize) return obj;
+
+  // If too large, progressively truncate
+  const truncated = { ...obj };
+  if (truncated.pages) {
+    // Keep first 5 pages full, truncate rest more aggressively
+    truncated.pages = truncated.pages.map((p, i) => {
+      if (i < 5) return p; // Keep first 5 pages full
+      return {
+        path: p.path,
+        url: p.url,
+        html: p.html.slice(0, 100000), // 100KB per page
+        css: p.css ? p.css.slice(0, 50000) : "",
+        js: p.js ? p.js.slice(0, 50000) : "",
+      };
+    });
+  }
+  const newStr = JSON.stringify(truncated);
+  if (newStr.length > maxSize) {
+    // Keep first 3 pages, truncate others to metadata only
+    truncated.pages = truncated.pages.map((p, i) => {
+      if (i < 3) return p;
+      return {
+        path: p.path,
+        url: p.url,
+        html: "", // No HTML for additional pages
+        css: "",
+        js: "",
+        truncated: true,
+      };
+    });
+  }
+  const finalStr = JSON.stringify(truncated);
+  if (finalStr.length > maxSize) {
+    // Last resort: only first page + sitemap
+    return {
+      ok: true,
+      scraped: true,
+      url: obj.url,
+      origin: obj.origin,
+      pages: obj.pages ? [obj.pages[0]] : [],
+      siteMap: obj.siteMap,
+      html: obj.pages?.[0]?.html?.slice(0, 200000) || "",
+      css: obj.pages?.[0]?.css?.slice(0, 200000) || "",
+      js: obj.pages?.[0]?.js?.slice(0, 100000) || "",
+      truncated: true,
+      totalPages: obj.pages?.length || 0,
+    };
+  }
+  return truncated;
 }
 
 Deno.serve(async (req) => {
@@ -313,23 +378,50 @@ Deno.serve(async (req) => {
     const origin = new URL(finalUrl).origin;
 
     const paths = [];
+    const depthMap = new Map();
     if (body.crawl) {
       const seen = new Set(["/", "/index.html"]);
-      const linkRe = /<a[^>]*href=["']([^"']+)["']/gi;
-      let m;
-      while ((m = linkRe.exec(mainHtml)) !== null) {
-        const val = m[1];
-        if (!val.startsWith(origin)) continue;
-        const path = val.slice(origin.length).split("#")[0].split("?")[0];
-        if (!path) continue;
-        const norm = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
-        if (!seen.has(norm)) {
-          seen.add(norm);
-          paths.push(norm);
+      const queue = ["/"];
+      depthMap.set("/", 0);
+
+      // BFS crawl for better coverage
+      while (queue.length > 0 && seen.size < MAX_PAGES) {
+        const currentPath = queue.shift();
+        const currentDepth = depthMap.get(currentPath) || 0;
+
+        if (currentDepth >= MAX_DEPTH) continue;
+
+        // Fetch the page to find more links
+        try {
+          const pageUrl = currentPath === "/" ? finalUrl : origin + currentPath;
+          const res = await fetch(pageUrl, {
+            headers: { "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8" },
+            signal: AbortSignal.timeout(PAGE_TIMEOUT),
+          });
+          if (res.ok) {
+            const pageHtml = await res.text();
+            const linkRe = /<a[^>]*href=["']([^"']+)["']/gi;
+            let m;
+            while ((m = linkRe.exec(pageHtml)) !== null && seen.size < MAX_PAGES) {
+              const val = m[1];
+              if (!val.startsWith(origin)) continue;
+              const path = val.slice(origin.length).split("#")[0].split("?")[0];
+              if (!path) continue;
+              const norm = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+              if (!seen.has(norm)) {
+                seen.add(norm);
+                depthMap.set(norm, currentDepth + 1);
+                queue.push(norm);
+                paths.push(norm);
+              }
+            }
+          }
+        } catch {
+          // skip page on error
         }
-        if (seen.size >= 40) break;
       }
-      // Also discover pages from nav/menu structures
+
+      // Also discover pages from nav/menu structures on main page
       const navPatterns = [
         /<nav[\s\S]*?<\/nav>/gi,
         /<header[\s\S]*?<\/header>/gi,
@@ -340,7 +432,7 @@ Deno.serve(async (req) => {
       ];
       for (const pat of navPatterns) {
         let nm;
-        while ((nm = pat.exec(mainHtml)) !== null) {
+        while ((nm = pat.exec(mainHtml)) !== null && seen.size < MAX_PAGES) {
           const section = nm[0];
           const innerLinks = section.matchAll(/<a[^>]*href=["']([^"']+)["']/gi);
           for (const il of innerLinks) {
@@ -349,16 +441,24 @@ Deno.serve(async (req) => {
             const path = val.slice(origin.length).split("#")[0].split("?")[0];
             if (!path || path === "/") continue;
             const norm = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
-            if (!seen.has(norm)) { seen.add(norm); paths.push(norm); }
+            if (!seen.has(norm)) { seen.add(norm); depthMap.set(norm, 1); queue.push(norm); paths.push(norm); }
           }
         }
       }
     }
 
-    const pages = [];
-    const seenCss = new Set();
-    const seenJs = new Set();
-    const seenHtml = new Set();
+    interface PageData {
+      path: string;
+      url: string;
+      html: string;
+      css: string;
+      js: string;
+    }
+
+    const pages: PageData[] = [];
+    const seenCss = new Set<string>();
+    const seenJs = new Set<string>();
+    const seenHtml = new Set<string>();
 
     const mainPage = await fetchPage(finalUrl);
     if (mainPage) {
@@ -367,7 +467,7 @@ Deno.serve(async (req) => {
       if (mainPage.css) seenCss.add(mainPage.css);
       if (mainPage.js) seenJs.add(mainPage.js);
     } else {
-      pages.push({ path: "/", html: mainHtml, css: "", js: "" });
+      pages.push({ path: "/", url: finalUrl, html: mainHtml, css: "", js: "" });
       seenHtml.add(mainHtml);
     }
 
@@ -377,15 +477,15 @@ Deno.serve(async (req) => {
         if (page) {
           if (seenHtml.has(page.html)) continue;
           seenHtml.add(page.html);
-          const out = { path: p, url: page.url, html: page.html };
-          if (page.css && !seenCss.has(page.css)) { seenCss.add(page.css); out.css = page.css; } else { out.css = ""; }
-          if (page.js && !seenJs.has(page.js)) { seenJs.add(page.js); out.js = page.js; } else { out.js = ""; }
+          const out: PageData = { path: p, url: page.url, html: page.html, css: "", js: "" };
+          if (page.css && !seenCss.has(page.css)) { seenCss.add(page.css); out.css = page.css; }
+          if (page.js && !seenJs.has(page.js)) { seenJs.add(page.js); out.js = page.js; }
           pages.push(out);
         }
       } catch {
         // página inacessível — ignora
       }
-      if (pages.length >= 30) break;
+      if (pages.length >= MAX_PAGES) break;
     }
 
     // Extract site map with topics for each page
@@ -403,7 +503,7 @@ Deno.serve(async (req) => {
       return { path: p.path, title, headings, sections };
     });
 
-    return new Response(JSON.stringify({
+    const responseData = {
       ok: true,
       scraped: pages.length > 0,
       url: finalUrl,
@@ -413,7 +513,11 @@ Deno.serve(async (req) => {
       html: pages[0].html,
       css: pages[0].css,
       js: pages[0].js,
-    }), {
+    };
+
+    const truncatedData = truncateForResponse(responseData);
+
+    return new Response(JSON.stringify(truncatedData), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

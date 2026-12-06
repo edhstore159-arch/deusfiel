@@ -222,17 +222,17 @@ export async function checkEmergentCredits(apiKey) {
 }
 
 /**
- * Determina a ordem de prioridade dos providers baseada em créditos
+ * Determina a ordem de prioridade dos providers
+ * Prioridade: 1. FCC (Claude via Free Claude Code) → 2. Zen/OpenRouter (free cloud) → 3. Ollama (local)
  */
 export async function getProviderPriority(emergentKey, fccEnabled) {
-  const hasEmergentCredits = await checkEmergentCredits(emergentKey);
-
-  if (hasEmergentCredits) {
-    // Test FCC (Claude) as primary - works without external key
-    return ['fcc', 'nvidia', 'ollama', 'zen', 'openrouter', 'emergent', 'pollinations'];
-  } else {
-    // Test FCC first
-    console.log("[Provider Priority] Testando FCC (Claude) como primário");
-    return ['fcc', 'nvidia', 'ollama', 'zen', 'openrouter', 'pollinations'];
+  // FCC (Claude) sempre primeiro - funciona sem chave externa
+  if (fccEnabled) {
+    console.log("[Provider Priority] FCC (Claude) como primário, fallbacks: zen → openrouter → ollama");
+    return ['fcc', 'zen', 'openrouter', 'ollama'];
   }
+
+  // Se FCC não estiver habilitado, usa Zen/OpenRouter como primários
+  console.log("[Provider Priority] FCC desabilitado, usando: zen → openrouter → ollama");
+  return ['zen', 'openrouter', 'ollama'];
 }

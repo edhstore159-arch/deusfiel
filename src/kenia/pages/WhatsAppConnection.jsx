@@ -5,7 +5,7 @@ import { Input } from "@/kenia/components/ui/input";
 import { Label } from "@/kenia/components/ui/label";
 import { Badge } from "@/kenia/components/ui/badge";
 import { toast } from "sonner";
-import { BACKEND_URL } from "@/kenia/lib/api";
+import { BACKEND_URL, BAILEYS_URL } from "@/kenia/lib/api";
 import {
   CheckCircle2, XCircle, Loader2, QrCode, LogOut, RefreshCw, AlertTriangle, Smartphone,
   Info, ExternalLink, Wrench, Database,
@@ -21,7 +21,7 @@ const EP_QR = "/api/whatsapp/baileys/qr";
 const EP_RESTART = "/api/whatsapp/baileys/reconnect";
 const EP_LOGOUT = "/api/whatsapp/baileys/logout";
 
-const DEFAULT_BASE = BACKEND_URL;
+const DEFAULT_BASE = BAILEYS_URL;
 
 // Verifica se está em modo estático (sem backend real)
 const isStaticMode = () => {

@@ -2662,115 +2662,143 @@ export default function SiteBuilder() {
 				return vars;
 			};
 
-			// Build complete HTML with all CSS inlined for Claude to recreate identically
-			const page = data.pages[0] || {};
-			const html = page.html || "";
-			let inlineCss = "";
-			const styleMatches = [
-				...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi),
-			];
-			inlineCss = styleMatches
-				.map((m) => m[1].trim())
-				.filter(Boolean)
-				.join("\n");
+			// Process a single page HTML
+			const processPageHtml = async (pageHtml, pageOrigin) => {
+				let inlineCss = "";
+				const styleMatches = [
+					...pageHtml.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi),
+				];
+				inlineCss = styleMatches
+					.map((m) => m[1].trim())
+					.filter(Boolean)
+					.join("\n");
 
-			// Fetch external CSS files
-			const externalCss = await fetchExternalCss(html);
-			const googleFonts = fetchGoogleFonts(html);
-			const cssVars = extractCssVars(html);
+				const externalCss = await fetchExternalCss(pageHtml);
+				const googleFonts = fetchGoogleFonts(pageHtml);
+				const cssVars = extractCssVars(pageHtml);
 
-			// Build CSS variable root
-			let cssVarRoot = "";
-			if (Object.keys(cssVars).length > 0) {
-				cssVarRoot =
-					":root {\n" +
-					Object.entries(cssVars)
-						.map(([k, v]) => `  --${k}: ${v};`)
-						.join("\n") +
-					"\n}\n";
-			}
+				let cssVarRoot = "";
+				if (Object.keys(cssVars).length > 0) {
+					cssVarRoot =
+						":root {\n" +
+						Object.entries(cssVars)
+							.map(([k, v]) => `  --${k}: ${v};`)
+							.join("\n") +
+						"\n}\n";
+				}
 
-			// Combine all CSS
-			const allCss = [cssVarRoot, inlineCss, externalCss]
-				.filter(Boolean)
-				.join("\n\n");
-			// Remove inline <style> tags from HTML (we'll inject combined CSS)
-			let cleanHtml = html;
-			for (const m of styleMatches) cleanHtml = cleanHtml.replace(m[0], "");
+				const allCss = [cssVarRoot, inlineCss, externalCss]
+					.filter(Boolean)
+					.join("\n\n");
 
-			// Remove external CSS link tags (we inlined them)
-			cleanHtml = cleanHtml.replace(
-				/<link[^>]*href=["'][^"']*\.css[^"']*["'][^>]*\/?>/gi,
-				"",
-			);
+				let cleanHtml = pageHtml;
+				for (const m of styleMatches) cleanHtml = cleanHtml.replace(m[0], "");
 
-			// Remove Google Fonts link tags (we'll re-add them)
-			cleanHtml = cleanHtml.replace(
-				/<link[^>]*href=["']https:\/\/fonts\.googleapis\.com[^"']*["'][^>]*\/?>/gi,
-				"",
-			);
-
-			// Inject Google Fonts + combined CSS into <head>
-			const headInjection = [
-				googleFonts,
-				allCss ? `<style>\n${allCss}\n</style>` : "",
-			]
-				.filter(Boolean)
-				.join("\n");
-
-			if (/<head[\s>]/i.test(cleanHtml)) {
 				cleanHtml = cleanHtml.replace(
-					/<head([^>]*)>/i,
-					`<head$1>\n${headInjection}`,
+					/<link[^>]*href=["'][^"']*\.css[^"']*["'][^>]*\/?>/gi,
+					"",
 				);
-			}
 
-			// Remove scripts that won't work locally (module scripts, analytics, etc.)
-			cleanHtml = cleanHtml.replace(
-				/<script[^>]*src=["'][^"']*\/assets\/[^"']*["'][^>]*><\/script>/gi,
-				"",
-			);
-			cleanHtml = cleanHtml.replace(
-				/<script[^>]*src=["'][^"']*\/~[a-z]+\.js[^"']*["'][^>]*><\/script>/gi,
-				"",
-			);
-			cleanHtml = cleanHtml.replace(
-				/<script[^>]*type="module"[^>]*><\/script>/gi,
-				"",
-			);
-
-			// Rewrite image paths to absolute URLs
-			cleanHtml = cleanHtml.replace(
-				/(src|href)=["'](\/__[^"']+)["']/gi,
-				(m, attr, path) => `${attr}="${origin}${path}"`,
-			);
-
-			// Ensure viewport meta
-			if (!/<meta[^>]*viewport/i.test(cleanHtml)) {
 				cleanHtml = cleanHtml.replace(
-					/<head([^>]*)>/i,
-					'<head$1>\n<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+					/<link[^>]*href=["']https:\/\/fonts\.googleapis\.com[^"']*["'][^>]*\/?>/gi,
+					"",
 				);
-			}
 
-			// Clone IDENTICO: usar HTML original diretamente — NÃO enviar para Claude recriar
+				const headInjection = [
+					googleFonts,
+					allCss ? `<style>\n${allCss}\n</style>` : "",
+				]
+					.filter(Boolean)
+					.join("\n");
+
+				if (/<head[\s>]/i.test(cleanHtml)) {
+					cleanHtml = cleanHtml.replace(
+						/<head([^>]*)>/i,
+						`<head$1>\n${headInjection}`,
+					);
+				}
+
+				// Remove scripts that won't work locally
+				cleanHtml = cleanHtml.replace(
+					/<script[^>]*src=["'][^"']*\/assets\/[^"']*["'][^>]*><\/script>/gi,
+					"",
+				);
+				cleanHtml = cleanHtml.replace(
+					/<script[^>]*src=["'][^"']*\/~[a-z]+\.js[^"']*["'][^>]*><\/script>/gi,
+					"",
+				);
+				cleanHtml = cleanHtml.replace(
+					/<script[^>]*type="module"[^>]*><\/script>/gi,
+					"",
+				);
+
+				// Rewrite image paths to absolute URLs
+				cleanHtml = cleanHtml.replace(
+					/(src|href)=["'](\/__[^"']+)["']/gi,
+					(m, attr, path) => `${attr}="${pageOrigin}${path}"`,
+				);
+
+				// Ensure viewport meta
+				if (!/<meta[^>]*viewport/i.test(cleanHtml)) {
+					cleanHtml = cleanHtml.replace(
+						/<head([^>]*)>/i,
+						'<head$1>\n<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+					);
+				}
+
+				// Extract inline JS
+				const scriptMatches = [
+					...(pageHtml || "").matchAll(
+						/<script(?:\s[^>]*)?>([^<]*(?:<(?!\/script>)[^<]*)*)<\/script>/gi,
+					),
+				];
+				const inlineJs = scriptMatches
+					.map((m) => m[1].trim())
+					.filter(
+						(j) =>
+							j.length > 20 && !j.includes("gtag") && !j.includes("analytics"),
+					)
+					.join("\n\n");
+
+				return { cleanHtml, allCss, inlineJs };
+			};
+
+			// Process main page (first page)
+			const mainPage = data.pages[0] || { html: "", css: "", js: "" };
+			const { cleanHtml: mainHtml, allCss: mainCss, inlineJs: mainJs } =
+				await processPageHtml(mainPage.html || "", origin);
+
+			// Clone IDENTICO: usar HTML original diretamente
 			const fallbackFiles = { ...files };
-			fallbackFiles["index.html"] = cleanHtml;
-			if (allCss) fallbackFiles["styles.css"] = allCss;
-			// Try to extract JS
-			const scriptMatches = [
-				...(page.html || "").matchAll(
-					/<script(?:\s[^>]*)?>([^<]*(?:<(?!\/script>)[^<]*)*)<\/script>/gi,
-				),
-			];
-			const inlineJs = scriptMatches
-				.map((m) => m[1].trim())
-				.filter(
-					(j) =>
-						j.length > 20 && !j.includes("gtag") && !j.includes("analytics"),
-				)
-				.join("\n\n");
-			if (inlineJs) fallbackFiles["script.js"] = inlineJs;
+			fallbackFiles["index.html"] = mainHtml;
+			if (mainCss) fallbackFiles["styles.css"] = mainCss;
+			if (mainJs) fallbackFiles["script.js"] = mainJs;
+
+			// Process additional pages if available (multi-page site support)
+			const additionalPages = data.pages.slice(1);
+			if (additionalPages.length > 0) {
+				toast.info(`Processando ${additionalPages.length} páginas adicionais...`);
+				for (const page of additionalPages) {
+					if (!page.html || page.html.length < 100) continue;
+					try {
+						const pagePath = page.path || "/";
+						const safePath = pagePath.replace(/^\//, "").replace(/\//g, "-") || "page";
+						const fileName = safePath.endsWith(".html") ? safePath : `${safePath}.html`;
+
+						const { cleanHtml, allCss, inlineJs } = await processPageHtml(page.html, origin);
+
+						fallbackFiles[fileName] = cleanHtml;
+						if (allCss && !fallbackFiles[`${safePath}.css`]) {
+							fallbackFiles[`${safePath}.css`] = allCss;
+						}
+						if (inlineJs) {
+							fallbackFiles[`${safePath}.js`] = inlineJs;
+						}
+					} catch (pageError) {
+						console.warn("Erro ao processar página:", page.path, pageError);
+					}
+				}
+			}
 
 			// Incluir siteMap (topicos/secoes) como referencia
 			if (data.siteMap && data.siteMap.length > 0) {
@@ -2786,14 +2814,30 @@ export default function SiteBuilder() {
 					.join("\n");
 				fallbackFiles["site-topics.md"] =
 					`# Tópicos e Seções do Site Clonado\n\n${topicSummary}`;
+
+				// Also save sitemap as JSON for programmatic access
+				fallbackFiles["sitemap.json"] = JSON.stringify(data.siteMap, null, 2);
 			}
+
+			// Add metadata about the clone
+			fallbackFiles["clone-meta.json"] = JSON.stringify({
+				sourceUrl: data.url || url,
+				origin: data.origin || origin,
+				clonedAt: new Date().toISOString(),
+				totalPages: data.pages?.length || 1,
+				pages: data.pages?.map(p => ({ path: p.path, url: p.url, title: p.title })) || [],
+				truncated: data.truncated || false,
+			}, null, 2);
 
 			const built = { ...fallbackFiles };
 			for (const [k, v] of Object.entries(built))
 				if (typeof v === "string") built[k] = postProcessFile(k, v);
 			commitGenerated(built, "Clone identico");
+
+			const pageCount = data.pages?.length || 1;
+			const topicCount = (data.siteMap || []).reduce((a, p) => a + (p.headings?.length || 0), 0);
 			toast.success(
-				`Clone identico de ${data.url || url} — ${data.siteMap?.length || 0} páginas, ${(data.siteMap || []).reduce((a, p) => a + (p.headings?.length || 0), 0)} tópicos preservados`,
+				`Clone completo de ${data.url || url} — ${pageCount} página(s), ${topicCount} tópicos preservados${data.truncated ? " (truncado)" : ""}`,
 			);
 		} catch (e) {
 			toast.error("Erro ao clonar: " + (e?.message || e));

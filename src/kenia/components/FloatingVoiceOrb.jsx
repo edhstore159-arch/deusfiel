@@ -43,13 +43,38 @@ export default function FloatingVoiceOrb() {
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState("");
+  const [textInput, setTextInput] = useState("");
+  const [showTextFallback, setShowTextFallback] = useState(false);
   const recognitionRef = useRef(null);
-  const supported =
-    typeof window !== "undefined" &&
-    !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-  const chromeBlocked = typeof window !== "undefined" && !supported &&
-    !!window.webkitSpeechRecognition && location.protocol !== "https:" &&
-    location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+  // Feature detection for Speech Recognition with detailed browser support info
+  const getSpeechRecognitionSupport = () => {
+    if (typeof window === "undefined") return { supported: false, reason: "SSR" };
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      // Check for Firefox specifically
+      const isFirefox = navigator.userAgent.toLowerCase().includes("firefox");
+      const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+      if (isFirefox) {
+        return { supported: false, reason: "firefox", message: "Firefox não suporta reconhecimento de voz nativo. Use Chrome, Edge ou Safari 14.1+." };
+      }
+      if (isSafari) {
+        return { supported: false, reason: "safari", message: "Safari requer versão 14.1+ para reconhecimento de voz. Atualize ou use Chrome/Edge." };
+      }
+      return { supported: false, reason: "unsupported", message: "Navegador não suporta reconhecimento de voz. Use Chrome, Edge ou Safari 14.1+." };
+    }
+    // Check HTTPS requirement (except localhost)
+    const needsHttps = location.protocol !== "https:" &&
+      location.hostname !== "localhost" &&
+      location.hostname !== "127.0.0.1";
+    if (needsHttps) {
+      return { supported: false, reason: "https", message: "Reconhecimento de voz requer HTTPS. Acesse via https:// ou use localhost." };
+    }
+    return { supported: true, reason: "ok" };
+  };
+
+  const speechSupport = getSpeechRecognitionSupport();
+  const supported = speechSupport.supported;
+  const chromeBlocked = !supported && speechSupport.reason === "https";
 
   const alwaysOnRef = useRef(false);
   const awakeUntilRef = useRef(0);
@@ -272,11 +297,8 @@ export default function FloatingVoiceOrb() {
   const toggleAlwaysOn = () => {
     unlockSpeech();
     if (!supported) {
-      if (chromeBlocked) {
-        toast.error("Reconhecimento de voz bloqueado pelo Chrome fora de HTTPS. Use a versão segura (https://) do site.");
-      } else {
-        toast.error("Reconhecimento de voz não suportado neste navegador.");
-      }
+      setShowTextFallback(true);
+      toast.error(speechSupport.message || "Reconhecimento de voz não suportado. Use o campo de texto abaixo.");
       return;
     }
     const rec = recognitionRef.current; if (!rec) return;
@@ -1160,14 +1182,20 @@ Depois daquele dia, Chapeuzinho aprendeu a não se desviar do caminho e a ter cu
 
 
 
+  const handleTextSubmit = (e) => {
+    e?.preventDefault();
+    const text = textInput.trim();
+    if (!text) return;
+    setTextInput("");
+    setShowTextFallback(false);
+    handleCommand(text);
+  };
+
   const toggleListen = () => {
     unlockSpeech();
     if (!supported) {
-      if (chromeBlocked) {
-        toast.error("Reconhecimento de voz bloqueado pelo Chrome fora de HTTPS. Use a versão segura (https://) do site.");
-      } else {
-        toast.error("Reconhecimento de voz não suportado neste navegador.");
-      }
+      setShowTextFallback(true);
+      toast.error(speechSupport.message || "Reconhecimento de voz não suportado. Use o campo de texto abaixo.");
       return;
     }
     const rec = recognitionRef.current;
@@ -1237,25 +1265,100 @@ Depois daquele dia, Chapeuzinho aprendeu a não se desviar do caminho e a ter cu
             </button>
           </div>
           <p className="text-xs text-nude-600 mb-3">
-            Toque no microfone e diga, por exemplo: <em>“abrir agenda”</em>. Ou ative a <strong>escuta contínua</strong> e diga <em>“secretária”</em> antes do comando.
+            {!supported ? (
+              <>
+                <span className="text-red-600">⚠️ </span>
+                {speechSupport.message} Use o campo de texto abaixo para comandos.
+              </>
+            ) : (
+              <>
+                Toque no microfone e diga, por exemplo: <em>“abrir agenda”</em>. Ou ative a <strong>escuta contínua</strong> e diga <em>“secretária”</em> antes do comando.
+              </>
+            )}
           </p>
           <button
             onClick={toggleAlwaysOn}
-            className={`w-full mb-2 inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors ${alwaysOn ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-nude-100 text-nude-800 hover:bg-nude-200"}`}
+            disabled={!supported}
+            className={`w-full mb-2 inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors disabled:opacity-50 ${
+              !supported ? "bg-nude-100 text-nude-400 cursor-not-allowed" :
+              alwaysOn ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-nude-100 text-nude-800 hover:bg-nude-200"
+            }`}
           >
-            {alwaysOn ? '🟢 Escuta contínua ATIVA — diga "secretária"' : "Ativar escuta contínua (palavra: secretária)"}
+            {!supported ? (
+              <>
+                <span className="text-red-500">⛔</span>
+                {speechSupport.reason === "https" ? "Requer HTTPS" : "Não suportado neste navegador"}
+              </>
+            ) : alwaysOn ? (
+              '🟢 Escuta contínua ATIVA — diga "secretária"'
+            ) : (
+              "Ativar escuta contínua (palavra: secretária)"
+            )}
           </button>
           <button
             onClick={toggleListen}
-            disabled={thinking}
-            className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+            disabled={thinking || !supported}
+            className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
+              !supported ? "bg-nude-100 text-nude-400 cursor-not-allowed" :
               listening ? "bg-rose-600 text-white hover:bg-rose-700" : "bg-gold-600 text-white hover:bg-gold-700"
             }`}
             data-testid="voice-orb-mic"
           >
-            {thinking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
-            {thinking ? "Pensando…" : listening ? "Ouvindo… toque para parar" : "Falar comando"}
+            {!supported ? (
+              <>
+                <span className="text-red-500">⛔</span>
+                {speechSupport.reason === "https" ? "Requer HTTPS" : "Não suportado"}
+              </>
+            ) : thinking ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Pensando…
+              </>
+            ) : listening ? (
+              <>
+                <Mic className="w-4 h-4" />
+                Ouvindo… toque para parar
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4" />
+                Falar comando
+              </>
+            )}
           </button>
+          {(!supported || showTextFallback) && (
+            <div className="mt-3 p-3 rounded bg-blue-50 border border-blue-200">
+              <p className="text-xs text-blue-800 mb-2">
+                <strong>Modo texto:</strong> Reconhecimento de voz não disponível neste navegador.
+                {speechSupport.reason === "firefox" && " Firefox não suporta SpeechRecognition nativo."}
+                {speechSupport.reason === "safari" && " Safari requer versão 14.1+."}
+                {speechSupport.reason === "https" && " Acesse via HTTPS."}
+              </p>
+              <form onSubmit={handleTextSubmit} className="flex gap-2">
+                <input
+                  type="text"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder="Digite seu comando (ex: abrir agenda, agendar reunião com João para amanhã 15h)..."
+                  className="flex-1 px-3 py-2 text-sm border border-nude-300 rounded-md focus:outline-none focus:ring-2 focus:ring-gold-500"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={thinking || !textInput.trim()}
+                  className="px-3 py-2 text-sm font-medium text-white bg-gold-600 rounded-md hover:bg-gold-700 disabled:opacity-50"
+                >
+                  Enviar
+                </button>
+              </form>
+              <button
+                onClick={() => setShowTextFallback(false)}
+                className="mt-2 text-xs text-blue-600 hover:underline"
+              >
+                Ocultar campo de texto
+              </button>
+            </div>
+          )}
           {transcript && (
             <div className="mt-3 p-2 rounded bg-nude-50 text-xs text-nude-700 break-words">
               <span className="font-medium text-nude-900">Você:</span> {transcript}
