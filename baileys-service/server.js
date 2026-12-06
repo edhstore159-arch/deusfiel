@@ -1,14 +1,12 @@
 /**
  * Baileys WhatsApp Sidecar for LegalFlow / Espírito Santo AI
- * - Connects to Whahttps://github.com/edhstore159-arch/deusfiel/tree/maintsApp via QR (Baileys)
+ * - Connects to WhatsApp via QR or pairing code (Baileys)
  * - Exposes minimal HTTP API for the FastAPI backend
  * - Forwards inbound messages to the backend webhook
  *
- * FIX 2026-01: WhatsApp now routes new/unknown contacts via @lid (anonymous
- * linked-device identifiers). Previously we derived a phone from the lid jid
- * and rebuilt ${digits}@s.whatsapp.net to reply — which created NEW fake
- * conversations (the "+8955..." phantom number bug). Now we always forward
- * the original remoteJid to the backend and reply back to that exact jid.
+ * WhatsApp may route new/unknown contacts via @lid (anonymous linked-device
+ * identifiers). Always forward the original remoteJid and reply to that exact
+ * jid instead of rebuilding a phone jid from lid digits.
  */
 const path = require("path");
 const express = require("express");
@@ -22,8 +20,6 @@ const {
   fetchLatestBaileysVersion,
   Browsers,
   downloadMediaMessage,
-  jidNormalizedUser,
-  isLidUser,
 } = require("@whiskeysockets/baileys");
 
 // Render (and most PaaS) inject PORT; it MUST take precedence over BAILEYS_PORT,
@@ -36,6 +32,9 @@ const CONNECT_TIMEOUT_MS = parseInt(process.env.CONNECT_TIMEOUT_MS || "60000", 1
 const BACKEND_WEBHOOK =
   process.env.BACKEND_WEBHOOK ||
   "http://localhost:8001/api/whatsapp/webhook/baileys";
+// Optional number in international format, digits only (country code + number).
+// If unset, the QR flow remains available through the /qr endpoint.
+const PAIRING_PHONE = String(process.env.BAILEYS_PAIRING_PHONE || "").replace(/\D/g, "");
 
 const logger = pino({ level: "warn" });
 
@@ -121,8 +120,8 @@ async function startSock() {
     // Para retransmissão de mensagens: retornamos undefined (Baileys aceita)
     getMessage: async () => undefined,
     retryRequestDelayMs: 350,
-    // ← ADICIONADO: força imprimir QR no terminal/logs
-    printQRInTerminal: true,
+    // printQRInTerminal foi removido por ser deprecated. QR continua disponível
+    // pela API autenticada /api/whatsapp/baileys/qr.
   });
 
   sock = currentSock;
@@ -143,6 +142,7 @@ async function startSock() {
       }
       qrGeneratedAt = Date.now();
       connectionState = "connecting";
+      console.log("[baileys] QR generated (available via /api/whatsapp/baileys/qr)");
     }
     if (connection) {
       connectionState = connection;
@@ -290,6 +290,17 @@ async function startSock() {
       }
     }
   });
+
+  // Request a pairing code only when explicitly configured and no session exists.
+  // If this fails, the normal QR flow remains available.
+  if (PAIRING_PHONE && !currentSock.authState.creds.registered) {
+    try {
+      const code = await currentSock.requestPairingCode(PAIRING_PHONE);
+      console.log("[baileys] PAIRING CODE:", code);
+    } catch (e) {
+      console.warn("[baileys] pairing code failed:", e.message);
+    }
+  }
 }
 
 // HTTP API
