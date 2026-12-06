@@ -1,39 +1,31 @@
 services:
-  # Baileys WhatsApp Sidecar — roda 24/7 no Render
-  # Conecta ao WhatsApp via QR Code e mantém a sessão persistida em disco
+  # Baileys WhatsApp Sidecar — persists its authentication state in Supabase.
   - type: web
     name: deusfiel-baileys
     runtime: node
     plan: starter
     rootDir: baileys-service
-    buildCommand: npm ci
+    # npm install reconciles package-lock.json after adding Supabase JS dependency.
+    buildCommand: npm install --no-audit --no-fund
     startCommand: node server.js
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      # Token interno para autenticação entre frontend/backend e este sidecar
+      - key: NODE_VERSION
+        value: "20"
+      - key: SUPABASE_URL
+        value: https://uzzbgjwpfxokagrvmdoa.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: BAILEYS_INTERNAL_TOKEN
         value: legalflow-baileys-2026
-      # URL do webhook do backend principal (onde as mensagens chegam)
-      # SUBSTITUA pela URL real do seu backend no Render (ex: https://backend-gygy.onrender.com)
       - key: BACKEND_WEBHOOK
         value: https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys
-      # Porta injetada automaticamente pelo Render (não mude)
-      - key: PORT
-        value: "10000"
-      # Diretório de persistência da sessão WhatsApp (QR code, credenciais)
-      - key: AUTH_DIR
-        value: /opt/render/project/src/auth_info
-      # Intervalo de keep-alive (ms) - evita timeout de conexão ociosa
       - key: KEEP_ALIVE_INTERVAL_MS
         value: "25000"
-      # Timeout de conexão inicial (ms)
       - key: CONNECT_TIMEOUT_MS
         value: "120000"
-      # CORS para permitir chamadas do frontend (deusfiel.onrender.com)
       - key: CORS_ORIGIN
         value: "*"
-    disk:
-      name: wa-auth-baileys
-      mountPath: /opt/render/project/src/auth_info
-      sizeGB: 1
+      - key: BAILEYS_PAIRING_PHONE
+        sync: false
