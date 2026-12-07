@@ -1218,43 +1218,7 @@ function LegalTraining() {
       setImprovingJudgeSentence(false);
     }
   };
-
-  // Judge action: Improve the last assistant response
-  const improveJudgeSentence = async () => {
-    if (!currentSession || currentSession.mode !== "judge" || improvingJudgeSentence) return;
-    const lastAssistantMsg = [...currentSession.messages].reverse().find((m) => m.role === "assistant");
-    if (!lastAssistantMsg) return;
-    const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user");
-    const caseContext = lastUserMsg?.content || "";
-
-    setImprovingJudgeSentence(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "improve_judge_sentence",
-          mode: "judge",
-          area: currentSession.area || area,
-          case_text: caseContext,
-          response: lastAssistantMsg.content,
-        },
-      });
-
-      if (error) throw new Error(error.message);
-      if (data?.corrected_response) {
-        setImprovedJudgeSentence(data.corrected_response);
-        setShowImprovedJudgeSentence(true);
-        toast.success("Sentença melhorada gerada!");
-      } else {
-        toast.error("Não foi possível melhorar a sentença");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao melhorar: ${msg}`);
-    } finally {
-      setImprovingJudgeSentence(false);
-    }
-  };
-
+ 
   // Judge action: Improve the last assistant response
   const improveJudgeSentence = async () => {
     if (!currentSession || currentSession.mode !== "judge" || improvingJudgeSentence) return;
