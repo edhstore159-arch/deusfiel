@@ -56,7 +56,7 @@ services:
     name: backend-gygy
     runtime: node
     autoDeploy: true
-    buildCommand: cd backend && npm ci --legacy-peer-deps
+    buildCommand: cd backend && npm install --legacy-peer-deps
     startCommand: node server.js
     rootDir: backend
     envVars:
