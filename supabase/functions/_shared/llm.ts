@@ -19,6 +19,7 @@ export interface ImageOptions {
   size?: string;
   quality?: string;
   preferProvider?: "auto" | "pollinations" | "emergent" | "lovable" | "gemini";
+  skipTypoNormalization?: boolean; // Se true, usa o prompt exatamente como enviado
 }
 
 const LOVABLE_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -234,7 +235,7 @@ const PROMPT_TYPO_MAP: Array<[RegExp, string]> = [
   [/\bbeija[- ]?flor(es)?\b/gi, "beija-flor (hummingbird, Trochilidae): tiny bird, iridescent metallic green/blue plumage, very long slender needle-like beak, rapidly blurred wings, hovering flight"],
   [/\bsabi[áa]s?\b/gi, "sabiá-laranjeira (rufous-bellied thrush, Turdus rufiventris): brown back and head, vivid orange-rufous belly, slender dark beak, dark eye"],
   [/\bcanari[oa]s?\b/gi, "canário-da-terra (saffron finch, Sicalis flaveola): bright yellow plumage, orange-tinted forehead and crown on males, conical seed-eating beak"],
-  [/\bpassaros?\b|\bp[áa]ssaros?\b/gi, "pássaro (realistic bird with anatomically correct beak, feathers, wings, tail and clawed feet)"],
+  [/\bpassaros?\b|\bp[áa]ssaros?\b/gi, "pássaros (realistic birds with anatomically correct beaks, feathers, wings, tails and clawed feet, multiple birds flying naturally)"],
   [/\baguias?\b|\b[áa]guias?\b/gi, "águia (eagle, Accipitridae): large raptor, sharp curved yellow beak, piercing yellow eyes, broad powerful wings, strong talons, brown and white plumage"],
   [/\bcoelhos?\b/gi, "coelho (rabbit, Oryctolagus cuniculus): long upright ears, soft fur, short fluffy tail, powerful hind legs, twitching nose, small front paws"],
   [/\ble[ãa]o|le[õo]es\b/gi, "leão (African lion, Panthera leo): tawny golden coat, male with thick brown mane around head and shoulders, muscular feline body, tufted tail tip, powerful jaws"],
@@ -953,7 +954,8 @@ async function imagePollinations(opts: ImageOptions) {
 
 export async function generateImage(opts: ImageOptions) {
   const humanSubject = hasHumanSubject(opts.prompt);
-  const faceSafeOpts = { ...opts, prompt: withFaceSafety(opts.prompt), quality: opts.quality || (humanSubject ? "high" : undefined) };
+  const normalizedPrompt = opts.skipTypoNormalization ? opts.prompt : withFaceSafety(opts.prompt);
+  const faceSafeOpts = { ...opts, prompt: normalizedPrompt, quality: opts.quality || (humanSubject ? "high" : undefined) };
   const pref = opts.preferProvider || "auto";
 
   // Provider explícito: respeita escolha do usuário sem fallback automático para pagos.

@@ -37,7 +37,7 @@ services:
       - key: VITE_OPENROUTER_API_KEY
         sync: false
       - key: VITE_EMERGENT_API_KEY
-        sync: false
+        value: sk-emergent-8F74a43CfA3Be486a4
     staticPublishPath: ./dist
     pullRequestPreviewsEnabled: false
     headers:
@@ -71,7 +71,7 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false
       - key: EMERGENT_API_KEY
-        sync: false
+        value: sk-emergent-8F74a43CfA3Be486a4
       # FCC (Free Claude Code) - PRIMARY PROVIDER
       - key: FCC_ENABLED
         value: "true"

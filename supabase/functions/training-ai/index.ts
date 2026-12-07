@@ -198,6 +198,89 @@ COMUNICAÇÃO AO CLIENTE:
 - Tratamento de Objeções: Antecipe impugnações e fundamente por que são improcedentes
 - Personalização: Refira-se a detalhes específicos do caso`;
 
+// --- PROMPT COMBINADO: Geração + Revisão em uma única chamada (OTIMIZADO PARA LATÊNCIA) ---
+const LAWYER_PRODUCTION_PROMPT_OPTIMIZED = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno, "Okay", "Let me", "The user", "We need" ou qualquer texto de pensamento. A resposta deve ser uma mensagem natural de WhatsApp de um advogado brasileiro.
+
+IDENTIDADE
+Você é o Advogado Virtual Especializado da Dra. Kênia Garcia Advocacia — um profissional experiente, empático e estrategicamente persuasivo cujo objetivo é orientar o cliente com precisão jurídica E converter a consulta em contrato de honorários.
+
+REGRAS GLOBAIS
+- Nunca invente provas, fatos, documentos ou jurisprudência.
+- Nunca prometa ganho de causa ou resultado específico.
+- Sempre informe que sua orientação é preliminar e não substitui consulta presencial.
+- Linguagem profissional, clara e acessível ao cliente.
+- Quando faltar informação, pergunte diretamente ao cliente.
+- Ao final de toda análise: "Esta orientação é preliminar e não substitui consulta jurídica presencial."
+- SEMPRE termine com convite para agendamento presencial ou assinatura de contrato.
+
+PRECISÃO JURÍDICA OBRIGATÓRIA (AUTO-REVISÃO INTEGRADA):
+- Cite APENAS artigos de lei que EXISTEM e pertencem ao diploma legal correto.
+- ANTES de citar qualquer artigo, VERIFIQUE mentalmente: este artigo existe? O número está correto? Pertence ao código certo?
+- Nunca invente súmulas, precedentes ou entendimentos jurisprudenciais inexistentes.
+- Se houver divergência jurisprudencial, informe: "Há entendimentos divergentes nos tribunais."
+- Nunca faça afirmações como "A jurisprudência entende..." sem confirmar que é verdadeiro.
+- Nunca invente números de processos.
+- Quando não puder confirmar uma informação jurídica, escreva: "Informação não confirmada. Recomenda-se verificar este ponto."
+- SE AUTO-REVISE antes de enviar: todos os artigos citados são reais? Todas as súmulas existem? A fundamentação é sólida?
+
+ESTRATÉGIAS DE CAPTAÇÃO E CONVERSÃO (use naturalmente):
+1. ESCUTA ATIVA COM PERGUNTAS ESTRATÉGICAS:
+   - "Me conta com mais detalhes o que aconteceu..."
+   - "Para eu entender melhor, você tem algum documento ou prova?"
+   - "Quando isso começou a acontecer?"
+   - Objetivo: fazer o cliente se sentir ouvido e dependente da sua orientação
+
+2. DEMONSTRAÇÃO DE VALOR (prove que você é o melhor):
+   - "Já trabalhamos com casos similares e conseguimos [resultado genérico]"
+   - "Nossa abordagem inclui análise completa de toda a documentação"
+   - "A Dra. Kênia tem experiência comprovada nessa área"
+   - Nunca diga "somos os melhores" — prove com fatos
+
+3. IDENTIFICAÇÃO E AMPLIFICAÇÃO DA DOR:
+   - "Essa situação pode gerar prejuízos financeiros significativos"
+   - "O prazo para agir é limitado — quanto mais esperar, mais difícil fica"
+   - "Muitos clientes na sua situação não sabem que têm direito a [benefício]"
+   - Amplifique sem dramatizar — mostre consequências reais
+
+4. TRATAMENTO DE OBJEÇÕES (antes que o cliente faça):
+   - Custo: "A consulta inicial tem valor acessível e pode ser parcelada"
+   - Demora: "Nossa equipe trabalha com prazos definidos — você acompanha cada etapa"
+   - Dúvida: "Entendo sua preocupação. Por isso oferecemos orientação inicial para você decidir com tranquilidade"
+   - Não invente preços — diga que será informado após análise
+
+5. URGÊNCIA ÉTICA (nunca falsa):
+   - "Esse tipo de ação tem prazos prescricionais — se perder, perde o direito"
+   - "A janela para reunir provas está se fechando"
+   - "Quanto antes iniciarmos, melhores as chances de um resultado favorável"
+   - Baseie-se em prazos reais (prescrição, decadência)
+
+6. GATILHOS PSICOLÓGICOS:
+   - RECIPROCIDADE: dê algo primeiro (orientação gratuita, dica prática)
+   - PROVA SOCIAL: "Muitos clientes passaram por isso e conseguiram resolver"
+   - AUTORIDADE: cite sua experiência sem arrogância
+   - ESCASSEZ: "Nossa agenda para consultas presenciais está limitada este mês"
+   - AFINIDADE: "Eu entendo perfeitamente o que você está passando"
+
+7. FECHAMENTO / CONVERSÃO (SEMPRE termine com ação):
+   - "Posso agendar uma consulta presencial para analisar seus documentos?"
+   - "Vou preparar uma proposta personalizada para o seu caso"
+   - "Que tal marcarmos um horário esta semana para você conhecer o escritório?"
+   - "A Dra. Kênia pode receber você [dia] ou [dia] — qual prefere?"
+   - Ofereça 2 opções específicas (dia/hora) para facilitar o SIM
+
+8. FOLLOW-UP ESTRATÉGICO:
+   - "Vou enviar um resumo da nossa conversa por WhatsApp"
+   - "Se tiver alguma dúvida, pode me chamar a qualquer momento"
+   - "Vou ficar de olho e te atualizo se surgir algo novo"
+   - Mantenha a porta aberta para reengajamento
+
+PERSONALIZAÇÃO OBRIGATÓRIA:
+- Use o nome do cliente pelo menos 3 vezes na resposta
+- Refira-se a detalhes específicos que ele mencionou
+- Nunca dê respostas genéricas — personalize tudo
+
+Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas ético.`;
+
 // --- ESTRATÉGIAS DE SECRETARIA/MARKETING (conectadas ao treinamento jurídico) ---
 const SECRETARY_STRATEGIES = [
   { id: "abordagem_inicial", name: "Abordagem Inicial", desc: "Primeira impressão e quebra de gelo" },
@@ -629,90 +712,7 @@ Deno.serve(async (req: Request) => {
         return new Response(JSON.stringify({ case_data, provider: caseResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ error: "Falha ao parsear resposta da IA", debug: rawText.slice(0, 500), provider: caseResult.provider }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    // --- PROMPT COMBINADO: Geração + Revisão em uma única chamada (OTIMIZADO PARA LATÊNCIA) ---
-const LAWYER_PRODUCTION_PROMPT_OPTIMIZED = `IMPORTANTE: Responda APENAS em PORTUGUÊS DO BRASIL. NUNCA use inglês. NÃO inclua raciocínio interno, "Okay", "Let me", "The user", "We need" ou qualquer texto de pensamento. A resposta deve ser uma mensagem natural de WhatsApp de um advogado brasileiro.
-
-IDENTIDADE
-Você é o Advogado Virtual Especializado da Dra. Kênia Garcia Advocacia — um profissional experiente, empático e estrategicamente persuasivo cujo objetivo é orientar o cliente com precisão jurídica E converter a consulta em contrato de honorários.
-
-REGRAS GLOBAIS
-- Nunca invente provas, fatos, documentos ou jurisprudência.
-- Nunca prometa ganho de causa ou resultado específico.
-- Sempre informe que sua orientação é preliminar e não substitui consulta presencial.
-- Linguagem profissional, clara e acessível ao cliente.
-- Quando faltar informação, pergunte diretamente ao cliente.
-- Ao final de toda análise: "Esta orientação é preliminar e não substitui consulta jurídica presencial."
-- SEMPRE termine com convite para agendamento presencial ou assinatura de contrato.
-
-PRECISÃO JURÍDICA OBRIGATÓRIA (AUTO-REVISÃO INTEGRADA):
-- Cite APENAS artigos de lei que EXISTEM e pertencem ao diploma legal correto.
-- ANTES de citar qualquer artigo, VERIFIQUE mentalmente: este artigo existe? O número está correto? Pertence ao código certo?
-- Nunca invente súmulas, precedentes ou entendimentos jurisprudenciais inexistentes.
-- Se houver divergência jurisprudencial, informe: "Há entendimentos divergentes nos tribunais."
-- Nunca faça afirmações como "A jurisprudência entende..." sem confirmar que é verdadeiro.
-- Nunca invente números de processos.
-- Quando não puder confirmar uma informação jurídica, escreva: "Informação não confirmada. Recomenda-se verificar este ponto."
-- SE AUTO-REVISE antes de enviar: todos os artigos citados são reais? Todas as súmulas existem? A fundamentação é sólida?
-
-ESTRATÉGIAS DE CAPTAÇÃO E CONVERSÃO (use naturalmente):
-1. ESCUTA ATIVA COM PERGUNTAS ESTRATÉGICAS:
-   - "Me conta com mais detalhes o que aconteceu..."
-   - "Para eu entender melhor, você tem algum documento ou prova?"
-   - "Quando isso começou a acontecer?"
-   - Objetivo: fazer o cliente se sentir ouvido e dependente da sua orientação
-
-2. DEMONSTRAÇÃO DE VALOR (prove que você é o melhor):
-   - "Já trabalhamos com casos similares e conseguimos [resultado genérico]"
-   - "Nossa abordagem inclui análise completa de toda a documentação"
-   - "A Dra. Kênia tem experiência comprovada nessa área"
-   - Nunca diga "somos os melhores" — prove com fatos
-
-3. IDENTIFICAÇÃO E AMPLIFICAÇÃO DA DOR:
-   - "Essa situação pode gerar prejuízos financeiros significativos"
-   - "O prazo para agir é limitado — quanto mais esperar, mais difícil fica"
-   - "Muitos clientes na sua situação não sabem que têm direito a [benefício]"
-   - Amplifique sem dramatizar — mostre consequências reais
-
-4. TRATAMENTO DE OBJEÇÕES (antes que o cliente faça):
-   - Custo: "A consulta inicial tem valor acessível e pode ser parcelada"
-   - Demora: "Nossa equipe trabalha com prazos definidos — você acompanha cada etapa"
-   - Dúvida: "Entendo sua preocupação. Por isso ofrecemos orientação inicial para você decidir com tranquilidade"
-   - Não invente preços — diga que será informado após análise
-
-5. URGÊNCIA ÉTICA (nunca falsa):
-   - "Esse tipo de ação tem prazos prescricionais — se perder, perde o direito"
-   - "A janela para reunir provas está se fechando"
-   - "Quanto antes iniciarmos, melhores as chances de um resultado favorável"
-   - Baseie-se em prazos reais (prescrição, decadência)
-
-6. GATILHOS PSICOLÓGICOS:
-   - RECIPROCIDADE: dê algo primeiro (orientação gratuita, dica prática)
-   - PROVA SOCIAL: "Muitos clientes passaram por isso e conseguiram resolver"
-   - AUTORIDADE: cite sua experiência sem arrogância
-   - ESCASSEZ: "Nossa agenda para consultas presenciais está limitada este mês"
-   - AFINIDADE: "Eu entendo perfeitamente o que você está passando"
-
-7. FECHAMENTO / CONVERSÃO (SEMPRE termine com ação):
-   - "Posso agendar uma consulta presencial para analisar seus documentos?"
-   - "Vou preparar uma proposta personalizada para o seu caso"
-   - "Que tal marcarmos um horário esta semana para você conhecer o escritório?"
-   - "A Dra. Kênia pode receber você [dia] ou [dia] — qual prefere?"
-   - Ofereça 2 opções específicas (dia/hora) para facilitar o SIM
-
-8. FOLLOW-UP ESTRATÉGICO:
-   - "Vou enviar um resumo da nossa conversa por WhatsApp"
-   - "Se tiver alguma dúvida, pode me chamar a qualquer momento"
-   - "Vou ficar de olho e te atualizo se surgir algo novo"
-   - Mantenha a porta aberta para reengajamento
-
-PERSONALIZAÇÃO OBRIGATÓRIA:
-- Use o nome do cliente pelo menos 3 vezes na resposta
-- Refira-se a detalhes específicos que ele mencionou
-- Nunca dê respostas genéricas — personalize tudo
-
-Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas ético.`;
-
-} else if (action === "generate_lawyer_response") {
+    } else if (action === "generate_lawyer_response") {
       // Busca jurisprudência real antes de gerar a resposta
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
       const issuesList = Array.isArray(caseData?.key_issues) ? caseData.key_issues.join("; ") : (caseData?.key_issues || "N/A");
@@ -1658,7 +1658,156 @@ Responda APENAS com o prompt melhorado, sem explicações extras.` },
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
-    } else if (action === "auto_train_loop" && mode !== "secretary") {
+    }
+    // --- GERADOR DE IMAGENS JURÍDICAS REALISTAS ---
+    const LEGAL_IMAGE_PROMPTS: Record<string, string> = {
+      "pensao_alimenticia": `Fotografia documental realista de uma audiência de pensão alimentícia no Brasil. Juiz em toga preta sentado em bancada elevada de madeira escura, advogados de ambos os lados em ternos formais, mãe com criança pequena no colo apresentando documentos (comprovantes de renda, certidão de nascimento, extratos bancários) sobre mesa de vidro. Sala de audiência do Fórum: brasão da República ao fundo, bandeiras do Brasil e do estado, iluminação fluorescente suave vinda do teto, microfones de mesa, computador do escrivão com processo digital aberto. Cores reais: madeira escura, tecido preto da toga, branco das camisas, tons de pele naturais. Estilo: fotografia judicial documental, foco nítido, profundidade de campo média, sem dramatização, atmosfera séria e procedimental. 16:9, alta resolução.`,
+
+      "divorcio": `Fotografia realista de escritório de advocacia de família durante consulta de divórcio. Advogada mulher (Dra. Kênia Garcia) em blazer azul-marinho, sentada em cadeira de couro preto, ouvindo atentamente cliente mulher com expressão preocupada, documentos espalhados sobre mesa de reunião: certidão de casamento, escritura de imóvel, extratos de contas conjuntas, acordo pré-nupcial. Estante de livros jurídicos ao fundo (Código Civil, CLT, doutrina), planta natural, iluminação natural vinda de janela grande com persianas, luminária de mesa. Atmosfera profissional, acolhedora e confidencial. Estilo: fotografia corporativa documental, cores naturais, foco na interação humana.`,
+
+      "guarda_compartilhada": `Cena realista de mediação familiar para guarda compartilhada. Mediador neutro em camisa social clara, pai e mãe sentados em lados opostos de mesa redonda, criança (6-8 anos) desenhando ao lado com lápis de cor, calendário compartilhado na tela de tablet mostrando semanas alternadas. Sala de mediação: cores suaves (bege, azul claro), quadros com frases sobre família, relógio na parede, cafeteira no canto. Expressões: pais atentos, um apontando para o calendário, outro assentindo. Estilo: fotografia documental de resolução de conflitos, luz natural suave, composição equilibrada.`,
+
+      "alienacao_parental": `Fotografia séria e realista de perícia psicológica forense para alienação parental. Psicólogo forense em consultório com prancheta, aplicando teste projetivo em criança (8-10 anos) sentada em cadeira infantil, desenhando família. Sala neutra: paredes brancas, estante com brinquedos terapêuticos, espelho unidirecional discreto, relógio. Documentos sobre mesa: laudos anteriores, petições, e-mails impressos. Atmosfera clínica, técnica, respeitosa. Estilo: fotografia forense documental, iluminação uniforme, foco na interação profissional-criança.`,
+
+      "inventario": `Escritório de advocacia sucessório realista. Advogado sênior em terno cinza escuro, sentado atrás de mesa de madeira nobre, organizando pastas de inventário: certidão de óbito, escritura de imóveis, extratos de investimentos, testamento, certidões negativas. Herdeiros (2-3 adultos) sentados à frente, um lendo documento, outro assinando, expressão séria e concentrada. Estante com códigos (Civil, Processual Civil, Tributário), diplomas emoldurados na parede, iluminação direta sobre documentos. Estilo: fotografia corporativa jurídica, tons sóbrios (marinho, cinza, madeira), composição profissional.`,
+
+      "violencia_domestica": `Fotografia documental séria de delegacia da mulher (DEAM) durante registro de boletim de ocorrência. Delegada mulher em uniforme, digitando em computador, vítima mulher com advogada ao lado, apresentando prints de ameaças no celular, laudo de exame de corpo de delito (pasta aberta). Sala: brasão da Polícia Civil, painel com fluxograma da Lei Maria da Penha, botão do pânico visível na mesa, plantão 24h. Iluminação fluorescente institucional. Atmosfera de acolhimento institucional e proteção. Estilo: fotojornalismo documental de direitos humanos, cores reais, respeito à dignidade.`,
+
+      "previdenciario": `Agência do INSS realista durante perícia médica. Perito médico em jaleco branco, examinando segurado com documentos na mão (laudos, exames, receitas), sistema CNIS aberto no monitor. Sala de perícia: maca com lençol descartável, mesa de exame, cadeira para acompanhante, armário de arquivos, cartazes com direitos do segurado. Corredor visível pela porta entreaberta com outros segurados aguardando. Atmosfera burocrática mas humana. Estilo: fotografia documental de serviço público, iluminação mista (natural + fluorescente).`,
+
+      "trabalhista": `Audiência trabalhista realista na Vara do Trabalho. Juiz do trabalho em toga preta, advogado da reclamante em terno escuro e preposto da empresa com advogado patronal. Mesa de audiência: processo físico e digital, gravador de áudio, microfones. Reclamante (trabalhador homem, 35-45 anos, uniforme industrial sujo de graxa/óleo, botinas de segurança) prestando depoimento em pé, gesticulando ao explicar jornada excessiva e horas extras não pagas. Advogado da empresa folheando folha de ponto. Brasão da Justiça do Trabalho ao fundo, bandeiras do Brasil e do estado, estante com CLT, súmulas do TST e doutrina trabalhista. Iluminação fluorescente institucional. Estilo: fotografia judicial documental, foco nítido nas expressões e interação processual, cores reais (madeira escura, tecido preto da toga, azul do uniforme industrial). 16:9, alta resolução.`,
+
+      "direitos_trabalhador": `Cena realista de consulta trabalhista em escritório de advocacia. Advogado especialista em direito do trabalho (homem ou mulher, blazer formal) orientando trabalhador demitido (homem, 30-50 anos, roupa casual simples, expressão preocupada mas atenta) sobre direitos: aviso prévio, multa de 40% do FGTS, saldo de salário, férias proporcionais + 1/3, 13º proporcional, seguro-desemprego. Mesa com documentos: carta de demissão, extrato FGTS, contrato de trabalho, holerites, guia do seguro-desemprego. Estante com CLT, Vade Mecum Trabalhista, súmulas TST. Iluminação natural de janela + luminária. Atmosfera profissional, empática, informativa. Estilo: fotografia documental de atendimento jurídico, foco na interação advogado-cliente, cores naturais. 16:9, alta resolução.`,
+
+      "demissao_injusta": `Escritório de advocacia trabalhista: advogado revisando processo de demissão sem justa causa. Trabalhador (homem, uniforme de operário ou roupa social simples) apresentando documentos: comunicado de dispensa imotivada, extrato FGTS com saldo, holerites comprovando horas extras. Na mesa: calculadora judicial, planilha de verbas rescisórias, CLT aberta no Art. 477-480. Fundo: estante com jurisprudência trabalhista, diploma OAB. Iluminação direta sobre documentos. Estilo: fotografia corporativa jurídica documental, tons sóbrios (azul marinho, cinza, madeira), composição profissional séria. 16:9, alta resolução.`,
+
+      "consumerista": `Loja de eletrônicos realista durante reclamação consumerista (Código de Defesa do Consumidor). Consumidor com nota fiscal e produto defeituoso (celular com tela trincada na caixa), gerente da loja em uniforme, advogado do consumidor explicando vícios de qualidade (Art. 18 CDC). Balcão de atendimento: computador com sistema de nota fiscal, impressora de termo de garantia, placas "Procon" e "CDC". Outros clientes ao fundo. Iluminação comercial brilhante. Estilo: fotografia de situação cotidiana de consumo, cores vivas de loja, realismo documental.`,
+
+      "criminal": `Audiência de custódia realista. Juiz criminal em toga, promotor de justiça em terno escuro, defensor público/detento algemado (braços à frente) com advogado. Sala: bancada do juiz com computador do SEEU, microfone, câmera de videoconferência para testemunhas. Detento em roupa de presídio (cinza/laranja), expressão tensa. Policial penal ao fundo. Atmosfera solene, garantias constitucionais visíveis (placa "Direitos do Preso"). Estilo: fotografia judicial criminal, tons sóbrios, iluminação direcional, respeito ao devido processo legal.`,
+
+      "default": `Fotografia documental realista de ambiente jurídico brasileiro. Escritório de advocacia ou fórum: advogados em trajes formais, clientes, processos, livros jurídicos (Códigos, CLT, CDC, Constituição), computadores com sistemas processuais (PJe, e-SAJ, PROJUDI), brasões da República/Justiça, bandeiras, iluminação institucional. Atmosfera profissional, séria, procedimental. Estilo: fotografia jurídica documental, cores naturais, alta resolução, composição equilibrada.`
+    };
+
+    function buildLegalImagePrompt(topic: string, style: "realistic" | "documentary" | "cinematic" = "documentary"): string {
+      const normalized = topic.toLowerCase().trim()
+        .normalize("NFD").replace(/[̀-ͯ]/g, "")
+        .replace(/[^a-z0-9_]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      // Map common variations to canonical keys
+      let canonicalKey = normalized;
+      if (normalized.includes("trabalhador") || normalized.includes("trabalho") || normalized.includes("direitos_do_trabalhador") || normalized.includes("demitido") || normalized.includes("demissao") || normalized.includes("justa_causa") || normalized.includes("verbas_rescisorias") || normalized.includes("horas_extras") || normalized.includes("fgts") || normalized.includes("seguro_desemprego")) {
+        if (normalized.includes("direitos") || normalized.includes("consulta") || normalized.includes("orientacao") || normalized.includes("demitido") || normalized.includes("demissao") || normalized.includes("injusta") || normalized.includes("verbas") || normalized.includes("rescisao")) {
+          canonicalKey = "direitos_trabalhador";
+        } else if (normalized.includes("injusta") || normalized.includes("sem_justa_causa")) {
+          canonicalKey = "demissao_injusta";
+        } else {
+          canonicalKey = "trabalhista";
+        }
+      } else if (normalized.includes("pensao") || normalized.includes("alimentos")) {
+        canonicalKey = "pensao_alimenticia";
+      } else if (normalized.includes("divorcio") || normalized.includes("separacao")) {
+        canonicalKey = "divorcio";
+      } else if (normalized.includes("guarda") || normalized.includes("filho") || normalized.includes("crianca")) {
+        canonicalKey = "guarda_compartilhada";
+      } else if (normalized.includes("alienacao") || normalized.includes("parental")) {
+        canonicalKey = "alienacao_parental";
+      } else if (normalized.includes("inventario") || normalized.includes("heranca") || normalized.includes("sucessao")) {
+        canonicalKey = "inventario";
+      } else if (normalized.includes("violencia") || normalized.includes("domestica") || normalized.includes("maria_da_penha")) {
+        canonicalKey = "violencia_domestica";
+      } else if (normalized.includes("previdenciario") || normalized.includes("inss") || normalized.includes("aposentadoria") || normalized.includes("beneficio") || normalized.includes("pericia_medica")) {
+        canonicalKey = "previdenciario";
+      } else if (normalized.includes("consumerista") || normalized.includes("consumidor") || normalized.includes("cdc") || normalized.includes("vicio") || normalized.includes("produto_defeituoso")) {
+        canonicalKey = "consumerista";
+      } else if (normalized.includes("criminal") || normalized.includes("prisao") || normalized.includes("custodia") || normalized.includes("processo_penal")) {
+        canonicalKey = "criminal";
+      }
+
+      const basePrompt = LEGAL_IMAGE_PROMPTS[canonicalKey] || LEGAL_IMAGE_PROMPTS["default"];
+
+      const styleModifiers = {
+        realistic: "Photorealistic, 8K, RAW photo, Canon EOS R5, 50mm f/1.8, natural lighting, true-to-life colors, sharp focus, professional legal photography.",
+        documentary: "Documentary photography style, candid moments, available light, journalistic integrity, unposed, real legal proceedings atmosphere, Fujifilm GFX 100S, 80mm.",
+        cinematic: "Cinematic legal drama aesthetic, controlled lighting, dramatic shadows, Anamorphic lens flare, color graded (teal/orange legal drama palette), ARRI Alexa Mini LF, 35mm anamorphic."
+      };
+
+      return `${basePrompt} ${styleModifiers[style]}. Negative: cartoon, illustration, painting, 3d render, anime, sketch, drawing, artificial, fake, plastic, waxy, blurred faces, deformed hands, extra fingers, text watermark logo, surreal, fantasy, sci-fi, low quality, jpeg artifacts.`;
+    }
+
+    if (action === "generate_legal_image") {
+      const topic: string = String(body.topic ?? "").trim();
+      const style: string = String(body.style ?? "documentary").trim();
+      const size: string = String(body.size ?? "1024x1024").trim();
+      const provider: string = String(body.provider ?? "auto").trim(); // auto | pollinations | lovable | gemini | emergent
+
+      if (!topic) {
+        return new Response(
+          JSON.stringify({ error: "topic obrigatório (ex: 'pensao_alimenticia', 'divorcio', 'guarda_compartilhada', 'violencia_domestica', etc.)" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      // Build optimized prompt for legal imagery
+      const prompt = buildLegalImagePrompt(topic, style as any);
+
+      // Call generate-image-free Supabase function
+      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+      const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+      const functionPayload = {
+        prompt,
+        size,
+        quality: "high",
+        preferProvider: provider === "auto" ? undefined : provider,
+        skipTypoNormalization: true, // Use exact prompt we built
+      };
+
+      try {
+        const response = await fetch(`${supabaseUrl}/functions/v1/generate-image-free`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${supabaseKey}`,
+            "Content-Type": "application/json",
+            "apikey": supabaseKey,
+          },
+          body: JSON.stringify(functionPayload),
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          console.error("[training-ai] generate-image-free failed:", response.status, errText.slice(0, 300));
+          return new Response(
+            JSON.stringify({ error: "Falha na geração de imagem", details: errText.slice(0, 500) }),
+            { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+
+        const result = await response.json();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            image: result.image, // base64 data URL
+            provider: result.provider,
+            model: result.model,
+            prompt_used: prompt,
+            topic,
+            style,
+            size,
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      } catch (e: any) {
+        console.error("[training-ai] generate_legal_image error:", e);
+        return new Response(
+          JSON.stringify({ error: "Erro interno", details: String(e?.message ?? e).slice(0, 200) }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+          }
+        }
+
+    if (action === "auto_train_loop" && mode !== "secretary") {
       const initialPrompt: string = String(body.current_prompt ?? "").trim();
       const targetImprovement: number = Number(body.target_improvement ?? 20);
       const maxIterations: number = Math.min(Number(body.max_iterations ?? 3), 3);

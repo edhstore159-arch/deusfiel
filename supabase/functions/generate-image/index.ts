@@ -77,9 +77,13 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const { ministrySlug, customPrompt, size = "1792x1024" } = body;
+    const { ministrySlug, customPrompt, size = "1792x1024", quality = "hd" } = body;
 
-    const prompt = customPrompt || BANNER_PROMPTS[ministrySlug] || BANNER_PROMPTS.default;
+    // Se customPrompt foi enviado explicitamente (mesmo vazio ""), usa ele.
+    // Só cai para template de ministério se customPrompt for undefined/null.
+    const prompt = customPrompt !== undefined && customPrompt !== null
+      ? customPrompt
+      : (BANNER_PROMPTS[ministrySlug] || BANNER_PROMPTS.default);
 
     const aiRes = await fetch("https://api.openai.com/v1/images/generations", {
       method: "POST",
@@ -92,7 +96,7 @@ Deno.serve(async (req) => {
         prompt,
         n: 1,
         size,
-        quality: "hd",
+        quality,
         response_format: "url",
       }),
     });

@@ -8,7 +8,7 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
-    const { prompt, size = "1024x1024", quality = "high" } = body;
+    const { prompt, size = "1024x1024", quality = "high", preferProvider = "auto", skipTypoNormalization = false } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return new Response(
@@ -17,12 +17,14 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Usa o fallback automático do llm.ts: Pollinations (grátis) → Lovable → Gemini → Emergent
+    // Usa o fallback automático do llm.ts: Pollinations (grátis) → Lovable (GPT) → Gemini → Emergent
+    // preferProvider: "lovable" força GPT (gpt-image-2 via Lovable), "pollinations" = grátis Flux
     const result = await generateImage({
       prompt,
       size,
       quality,
-      preferProvider: "auto", // Deixa o sistema escolher o melhor disponível
+      preferProvider,
+      skipTypoNormalization,
     });
 
     if (!result.ok) {
