@@ -975,13 +975,33 @@ export async function generateImage(opts: ImageOptions) {
     if (rp.ok) return rp;
     return { ok: false as const, error: r.error || "Emergent falhou", provider: "emergent" };
   }
+  if (pref === "lovable") {
+    if (!LOVABLE_KEY) return { ok: false as const, error: "LOVABLE_API_KEY ausente", provider: "lovable" };
+    const r = await imageLovable(faceSafeOpts);
+    if (r.ok) return r;
+    return { ok: false as const, error: r.error || "Lovable falhou", provider: "lovable" };
+  }
+  if (pref === "gemini") {
+    if (!GEMINI_KEY) return { ok: false as const, error: "GEMINI_API_KEY ausente", provider: "gemini" };
+    const r = await imageGemini(faceSafeOpts);
+    if (r.ok) return r;
+    return { ok: false as const, error: r.error || "Gemini falhou", provider: "gemini" };
+  }
 
-  // auto: QUALIDADE PRIMEIRO — usa Emergent (gpt-image-2/Gemini 2.5 Flash Image) ou Lovable (gpt-image-2) quando chaves configuradas
-  // Pollinations (Flux grátis) fica como último fallback
+  // auto: QUALIDADE PRIMEIRO — tenta Lovable (gpt-image-2) → Gemini (2.5 Flash Image) → Pollinations (Flux grátis)
+  // Emergent Universal Key precisa $5+ lifetime para acesso externo - pula se negado
+  let emergentTried = false;
   if (EMERGENT_KEY) {
     const r = await imageEmergent(faceSafeOpts);
     if (r.ok) return r;
-    console.warn("⚠️ Emergent image falhou, tentando Lovable/Gemini/Pollinations:", r.error);
+    emergentTried = true;
+    const errMsg = String(r.error || "");
+    // Se Emergent negar acesso externo, não tenta de novo no auto
+    if (errMsg.includes("UK_EXTERNAL_ACCESS_NOT_ELIGIBLE") || errMsg.includes("external access denied")) {
+      console.warn("⚠️ Emergent: acesso externo negado (precisa $5+ lifetime). Pulando para próximos providers.");
+    } else {
+      console.warn("⚠️ Emergent image falhou, tentando Lovable/Gemini/Pollinations:", r.error);
+    }
   }
   if (LOVABLE_KEY) {
     const r = await imageLovable(faceSafeOpts);
