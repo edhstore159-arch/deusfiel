@@ -6,7 +6,7 @@ services:
     name: deusfiel-frontend
     runtime: static
     autoDeploy: true
-    buildCommand: npm ci --legacy-peer-deps && npm run build
+    buildCommand: npm install --legacy-peer-deps && npm run build
     envVars:
       - key: VITE_SUPABASE_URL
         value: https://uzzbgjwpfxokagrvmdoa.supabase.co
