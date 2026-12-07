@@ -976,10 +976,13 @@ export async function generateImage(opts: ImageOptions) {
     return { ok: false as const, error: r.error || "Emergent falhou", provider: "emergent" };
   }
 
-  // auto: Pollinations é GRATUITO e sem chave — primário; demais como fallback.
-  const r0 = await imagePollinations(faceSafeOpts);
-  if (r0.ok) return r0;
-  console.warn("⚠️ Pollinations falhou:", r0.error);
+  // auto: QUALIDADE PRIMEIRO — usa Emergent (gpt-image-2/Gemini 2.5 Flash Image) ou Lovable (gpt-image-2) quando chaves configuradas
+  // Pollinations (Flux grátis) fica como último fallback
+  if (EMERGENT_KEY) {
+    const r = await imageEmergent(faceSafeOpts);
+    if (r.ok) return r;
+    console.warn("⚠️ Emergent image falhou, tentando Lovable/Gemini/Pollinations:", r.error);
+  }
   if (LOVABLE_KEY) {
     const r = await imageLovable(faceSafeOpts);
     if (r.ok) return r;
@@ -990,11 +993,10 @@ export async function generateImage(opts: ImageOptions) {
     if (r.ok) return r;
     console.warn("⚠️ Gemini direto falhou:", r.error);
   }
-  if (EMERGENT_KEY) {
-    const r = await imageEmergent(faceSafeOpts);
-    if (r.ok) return r;
-    console.warn("⚠️ Emergent image falhou:", r.error);
-  }
+  // Fallback gratuito: Pollinations (Flux)
+  const r0 = await imagePollinations(faceSafeOpts);
+  if (r0.ok) return r0;
+  console.warn("⚠️ Pollinations falhou:", r0.error);
   return { ok: false as const, error: "Nenhum provider de imagem disponível", provider: "none" };
 }
 
