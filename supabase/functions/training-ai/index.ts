@@ -751,32 +751,40 @@ Tom: profissional mas acolhedor, confiante mas não arrogante, persuasivo mas é
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     } else if (action === "evaluate") {
-      const modeLabel = mode === "lawyer" ? "ADVOCACIA" : "JULGAMENTO";
+      const modeLabel = mode === "lawyer" ? "ADVOCACIA" : mode === "secretary" ? "SECRETARIA" : "JULGAMENTO";
       const lawList = Array.isArray(caseData?.applicable_laws) ? caseData.applicable_laws.join(", ") : (caseData?.applicable_laws || "N/A");
       const issuesList = Array.isArray(caseData?.key_issues) ? caseData.key_issues.join("; ") : (caseData?.key_issues || "N/A");
 
-      // Busca jurisprudência real para enriquecer a avaliação
-      const searchQuery = [
-        caseData?.title,
-        ...(caseData?.key_issues || []),
-        area,
-      ].filter(Boolean).join(" ");
+      // Busca jurisprudência real para enriquecer a avaliação (apenas para lawyer/judge)
+      let realCases: any[] = [];
+      let jurisprudenceText = "";
+      if (mode !== "secretary") {
+        const searchQuery = [
+          caseData?.title,
+          ...(caseData?.key_issues || []),
+          area,
+        ].filter(Boolean).join(" ");
 
-      console.log("[training-ai] Searching real jurisprudence for evaluation:", searchQuery);
-      const realCases = await searchRealJurisprudence(searchQuery, area, 5);
-      const jurisprudenceText = formatJurisprudenceForPrompt(realCases);
+        console.log("[training-ai] Searching real jurisprudence for evaluation:", searchQuery);
+        realCases = await searchRealJurisprudence(searchQuery, area, 5);
+        jurisprudenceText = formatJurisprudenceForPrompt(realCases);
+      }
 
       // 1+2. Geração e avaliação em PARALELO (reduz latência pela metade)
-      const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT : JUDGE_PRODUCTION_PROMPT;
+      const lawyerPrompt = mode === "lawyer" ? LAWYER_PRODUCTION_PROMPT : mode === "secretary" ? SECRETARY_STRATEGY_PROMPT : JUDGE_PRODUCTION_PROMPT;
       const lawyerMessages = [
         { role: "system" as const, content: `${lawyerPrompt}\n\n${STRATEGIES_CONTEXT}` },
-        { role: "user" as const, content: `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nJURISPRUDÊNCIA REAL DE REFERÊNCIA:\n${jurisprudenceText}\n\nResponda ao cliente como advogado. Máximo 400 palavras.` },
+        { role: "user" as const, content: mode === "secretary"
+          ? `CENÁRIO:\n${caseData?.description || "Cliente precisa de atendimento"}\n\nResponda como secretária jurídica.`
+          : `CASO DO CLIENTE:\n${JSON.stringify(caseData, null, 2)}\n\nLEIS APLICÁVEIS: ${lawList}\nQUESTÕES JURÍDICAS: ${issuesList}\n\nJURISPRUDÊNCIA REAL DE REFERÊNCIA:\n${jurisprudenceText}\n\nResponda ao cliente como advogado. Máximo 400 palavras.` },
       ];
 
-      // Gera resposta do advogado em paralelo com a avaliação
+      // Gera resposta do profissional em paralelo com a avaliação
       const lawyerPromise = aiChat({ messages: lawyerMessages, temperature: 0.5, maxTokens: 1000 });
-      const evalSystemPrompt = EVALUATE_PROMPT;
-      const evalUserContent = `Avalie RIGOROSAMENTE a resposta do profissional no modo ${modeLabel}.
+      const evalSystemPrompt = mode === "secretary" ? SECRETARY_EVALUATE_PROMPT : EVALUATE_PROMPT;
+      const evalUserContent = mode === "secretary"
+        ? `CENÁRIO DE TREINAMENTO:\n${caseData?.description || "Cliente precisa de atendimento"}\n\nESTRATÉGIA: ${caseData?.strategy_id || "geral"}\n\nRESPOSTA DA SECRETÁRIA:\n${userResponse}\n\nPROMPT ATUAL DA SECRETÁRIA:\n${(caseData?.current_prompt || "").slice(0, 1500)}\n\nAvalie a resposta considerando todas as estratégias de atendimento ao cliente. Score 0-100.`
+        : `Avalie RIGOROSAMENTE a resposta do profissional no modo ${modeLabel}.
 
 CASO:\n${JSON.stringify(caseData, null, 2)}
 

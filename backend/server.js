@@ -9,6 +9,9 @@ import {
 // Deploy no Render como Web Service: Build `npm install`, Start `npm start`.
 // Endpoints expostos sob /api/* para casar com o frontend (VITE_BACKEND_URL).
 
+import dotenv from "dotenv";
+dotenv.config({ path: "./.env" });
+
 import express from "express";
 import cors from "cors";
 import pino from "pino";
