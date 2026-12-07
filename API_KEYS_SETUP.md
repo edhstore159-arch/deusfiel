@@ -4,9 +4,9 @@
 
 | Chave | Status | Valor |
 |-------|--------|-------|
-| `EMERGENT_API_KEY` | ✅ Configurada | `sk-emergent-fFaE45694019857B36` |
+| `EMERGENT_API_KEY` | ✅ Configurada | `sk-emergent-95f1a3c50Ba55345b4` |
 | `OPENROUTER_API_KEY` | ✅ Configurada | `sk-or-v1-e2f5271956b9285a04fb...` |
-| `VITE_EMERGENT_API_KEY` | ✅ Configurada | `sk-emergent-fFaE45694019857B36` |
+| `VITE_EMERGENT_API_KEY` | ✅ Configurada | `sk-emergent-95f1a3c50Ba55345b4` |
 
 ---
 
