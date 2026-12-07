@@ -28,6 +28,8 @@ services:
         value: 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
       - key: VITE_ZAI_API_KEY
         sync: false
+      - key: DEPLOY_TRIGGER
+        value: "$(date +%s)"
       - key: VITE_ZEN_API_KEY
         sync: false
       - key: VITE_GEMINI_API_KEY
