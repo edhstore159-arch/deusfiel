@@ -1688,7 +1688,25 @@ Responda APENAS com o prompt melhorado, sem explicações extras.` },
       "default": `Fotografia documental realista de ambiente jurídico brasileiro. Escritório de advocacia ou fórum: advogados em trajes formais, clientes, processos, livros jurídicos (Códigos, CLT, CDC, Constituição), computadores com sistemas processuais (PJe, e-SAJ, PROJUDI), brasões da República/Justiça, bandeiras, iluminação institucional. Atmosfera profissional, séria, procedimental. Estilo: fotografia jurídica documental, cores naturais, alta resolução, composição equilibrada.`
     };
 
-    function buildLegalImagePrompt(topic: string, style: "realistic" | "documentary" | "cinematic" = "documentary"): string {
+    // Flux-optimized prompts (ULTRA curtos para Pollinations URL < 2000 chars)
+    // ZERO referências humanas para evitar detecção "human subject" que injeta prompt gigante
+    const FLUX_LEGAL_IMAGE_PROMPTS: Record<string, string> = {
+      "pensao_alimenticia": `Sala audiência fórum Brasil. Bancada madeira escura, brasão República, bandeiras, microfones, processo digital tela. Fluorescente teto. Fotografia judicial documental, séria, 16:9.`,
+      "divorcio": `Escritório advocacia familiar. Mesa reunião couro, documentos certidão escritura contas, estante livros códigos, janela persianas, planta, luminária. Luz natural. Profissional confidencial.`,
+      "guarda_compartilhada": `Sala mediação familiar. Mesa redonda, tablet calendário semanas alternadas, lápis cor papel, quadros família, relógio, cafeteira. Bege azul claro. Luz suave. Equilibrada.`,
+      "alienacao_parental": `Consultório perícia forense. Prancheta, desenho família criança, brinquedos terapêuticos estante, espelho unidirecional, relógio, laudos mesa. Paredes brancas. Clínica técnica.`,
+      "inventario": `Escritório sucessório. Mesa nobre, pastas inventário: óbito, escrituras, testamento, certidões. Estante códigos Civil Processual Tributário, diplomas parede. Iluminação direta documentos. Tons sóbrios.`,
+      "violencia_domestica": `Delegacia mulher DEAM. Computador, prints celular, laudo delito pasta, brasão Polícia Civil, painel Lei Maria Penha, botão pânico, plantão 24h. Fluorescente institucional. Acolhimento.`,
+      "previdenciario": `Agência INSS perícia. Jaleco branco, laudos exames receitas, monitor CNIS, maca lençol, mesa exame, armário arquivos, cartazes direitos, corredor segurados. Burocrática humana.`,
+      "trabalhista": `Vara Trabalho audiência. Toga preta, brasão Justiça Trabalho, bandeiras, CLT estante, súmulas TST, folha ponto, gravador áudio, microfones. Fluorescente. Madeira escura tecido preto.`,
+      "direitos_trabalhador": `Escritório trabalhista. Mesa documentos: demissão, FGTS, contrato, holerites, guia seguro-desemprego. Estante CLT Vade Mecum TST. Janela luminária. Luz natural. Profissional empática.`,
+      "demissao_injusta": `Advocacia trabalhista. Calculadora judicial, planilha verbas rescisórias, CLT Art 477-480 aberta, jurisprudência TST, diploma OAB. Iluminação direta documentos. Tons azul marinho cinza madeira.`,
+      "consumerista": `Loja eletrônicos CDC. Balcão: nota fiscal, celular trincado caixa, sistema fiscal, impressora garantia, placas Procon CDC. Iluminação comercial brilhante. Cores vivas. Realismo.`,
+      "criminal": `Audiência custódia. Bancada juiz computador SEEU, microfone, câmera videoconferência, placa Direitos Preso. Policial penal. Roupas cinza laranja. Solene. Tons sóbrios. Iluminação direcional.`,
+      "default": `Ambiente jurídico Brasil. Escritório fórum: processos, livros Códigos CLT CDC Constituição, computadores PJe e-SAJ PROJUDI, brasões República Justiça, bandeiras. Institucional. Profissional séria.`
+    };
+
+    function buildLegalImagePrompt(topic: string, style: "realistic" | "documentary" | "cinematic" = "documentary", useFlux: boolean = false): string {
       const normalized = topic.toLowerCase().trim()
         .normalize("NFD").replace(/[̀-ͯ]/g, "")
         .replace(/[^a-z0-9_]+/g, "_")
@@ -1724,15 +1742,26 @@ Responda APENAS com o prompt melhorado, sem explicações extras.` },
         canonicalKey = "criminal";
       }
 
-      const basePrompt = LEGAL_IMAGE_PROMPTS[canonicalKey] || LEGAL_IMAGE_PROMPTS["default"];
+      // Use Flux-optimized short prompts for Pollinations (avoids URL length limit & human subject injection)
+      const promptMap = useFlux ? FLUX_LEGAL_IMAGE_PROMPTS : LEGAL_IMAGE_PROMPTS;
+      const basePrompt = promptMap[canonicalKey] || promptMap["default"];
 
-      const styleModifiers = {
+      // Shorter style modifiers for Flux to keep URL under 2000 chars
+      const styleModifiers = useFlux ? {
+        realistic: "Photorealistic, 8K, RAW, natural light, sharp, legal photography.",
+        documentary: "Documentary style, candid, available light, journalistic, real legal atmosphere.",
+        cinematic: "Cinematic legal drama, dramatic lighting, color graded teal/orange, anamorphic."
+      } : {
         realistic: "Photorealistic, 8K, RAW photo, Canon EOS R5, 50mm f/1.8, natural lighting, true-to-life colors, sharp focus, professional legal photography.",
         documentary: "Documentary photography style, candid moments, available light, journalistic integrity, unposed, real legal proceedings atmosphere, Fujifilm GFX 100S, 80mm.",
         cinematic: "Cinematic legal drama aesthetic, controlled lighting, dramatic shadows, Anamorphic lens flare, color graded (teal/orange legal drama palette), ARRI Alexa Mini LF, 35mm anamorphic."
       };
 
-      return `${basePrompt} ${styleModifiers[style]}. Negative: cartoon, illustration, painting, 3d render, anime, sketch, drawing, artificial, fake, plastic, waxy, blurred faces, deformed hands, extra fingers, text watermark logo, surreal, fantasy, sci-fi, low quality, jpeg artifacts.`;
+      const negative = useFlux
+        ? "Negative: cartoon, illustration, 3d, anime, sketch, drawing, artificial, fake, blurred, deformed, extra fingers, watermark, surreal, fantasy, low quality."
+        : "Negative: cartoon, illustration, painting, 3d render, anime, sketch, drawing, artificial, fake, plastic, waxy, blurred faces, deformed hands, extra fingers, text watermark logo, surreal, fantasy, sci-fi, low quality, jpeg artifacts.";
+
+      return `${basePrompt} ${styleModifiers[style]}. ${negative}`;
     }
 
     if (action === "generate_legal_image") {
@@ -1749,7 +1778,9 @@ Responda APENAS com o prompt melhorado, sem explicações extras.` },
       }
 
       // Build optimized prompt for legal imagery
-      const prompt = buildLegalImagePrompt(topic, style as any);
+      // Use Flux-optimized shorter prompts when provider is pollinations or auto (falls back to pollinations)
+      const useFlux = provider === "pollinations" || provider === "auto";
+      const prompt = buildLegalImagePrompt(topic, style as any, useFlux);
 
       // Call generate-image-free Supabase function
       const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
