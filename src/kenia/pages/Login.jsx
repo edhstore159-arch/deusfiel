@@ -61,7 +61,7 @@ function DailyPromise() {
 const HERO_IMG =
   "/assets/escritorio-hero.jpg";
 const LOGO_IMG =
-  "https://customer-assets.emergentagent.com/job_nude-gold-dashboard/artifacts/ckw9kwam_IMG-20241228-WA0003.jpg";
+  "/images/kenia-garcia/logo-kg.png";
 
 export default function Login() {
   const navigate = useNavigate();

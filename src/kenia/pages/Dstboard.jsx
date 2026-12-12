@@ -23,6 +23,7 @@ import AreaAvatar from "@/kenia/components/AreaAvatar";
 import { LAWYERS, LAWYER_COLORS } from "@/kenia/data/lawyers";
 
 import CompetitorAnalysis from "@/kenia/pages/CompetitorAnalysis";
+import SiteImagesView from "@/kenia/pages/SiteImagesView";
 
 const AGENTS_STORAGE_KEY = "kenia_ai_agents_v1";
 
@@ -675,6 +676,16 @@ export default function Dstboard() {
               <Search className="w-3.5 h-3.5 mr-1.5 inline" />
               Engenharia Reversa
             </button>
+            <button
+              onClick={() => setView("imagens-site")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                view === "imagens-site" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              }`}
+              data-testid="view-imagens-site"
+            >
+              <Image className="w-3.5 h-3.5 mr-1.5 inline" />
+              Imagens do Site
+            </button>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -769,6 +780,8 @@ export default function Dstboard() {
           <CriativosView />
         ) : view === "engenharia-reversa" ? (
           <ReverseEngineeringView />
+        ) : view === "imagens-site" ? (
+          <SiteImagesView />
         ) : (
           <PipelineView
             processes={allLeads}

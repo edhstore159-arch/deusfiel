@@ -6,8 +6,16 @@ import { Label } from "@/kenia/components/ui/label";
 import { toast } from "sonner";
 import { Send, Loader2, Bot, Trash2, Server, Sparkles, Brain, Zap } from "lucide-react";
 
-// Modelos oferecidos: Nemotron, Claude FCC, gateway (Gemini/GPT/Claude), Ollama local e OpenCode Zen.
+// Modelos oferecidos: Meta AI, Nemotron, Claude FCC, gateway (Gemini/GPT/Claude), Ollama local e OpenCode Zen.
 const MODELS = [
+  {
+    id: "meta-llama-3.1-405b-instruct",
+    label: "META",
+    provider: "meta",
+    model: "meta-llama-3.1-405b-instruct",
+    icon: Brain,
+    color: "from-blue-600 to-indigo-600",
+  },
   {
     id: "nemotron",
     label: "NEM",
@@ -396,6 +404,9 @@ export default function ChatMultiModelo() {
         response = await streamMultiModel("claude-fcc", allMessages);
       } else if (selected.provider === "nemotron") {
         response = await streamMultiModel("nemotron", allMessages);
+      } else if (selected.provider === "meta") {
+        // Meta AI via chat-ai function (usa chatCompletion com preferProvider: "meta")
+        response = await streamMultiModel("meta-llama-3.1-405b-instruct", allMessages);
       } else if (selected.provider === "zen") {
         response = await streamMultiModel(selected.model || selected.id, allMessages);
       } else {

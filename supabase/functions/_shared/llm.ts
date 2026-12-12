@@ -1,4 +1,4 @@
-// Shared LLM helpers with fallback chain: Emergent (primário, via API) → Claude FCC (local) → Ollama → Lovable → Google Gemini (direct).
+// Shared LLM helpers with fallback chain: Meta AI → Emergent (primário, via API) → Claude FCC (local) → Ollama → Lovable → Google Gemini (direct).
 
 type ChatMessage = { role: string; content: any };
 
@@ -10,7 +10,7 @@ export interface ChatOptions {
   timeoutMs?: number;
   maxTokens?: number;
   preferFastProvider?: boolean;
-  preferProvider?: "auto" | "emergent" | "lovable" | "gemini" | "ollama";
+  preferProvider?: "auto" | "meta" | "emergent" | "lovable" | "gemini" | "ollama";
   allowEmergent?: boolean;
 }
 
@@ -18,7 +18,7 @@ export interface ImageOptions {
   prompt: string;
   size?: string;
   quality?: string;
-  preferProvider?: "auto" | "pollinations" | "emergent" | "lovable" | "gemini";
+  preferProvider?: "auto" | "meta" | "pollinations" | "emergent" | "lovable" | "gemini";
   skipTypoNormalization?: boolean; // Se true, usa o prompt exatamente como enviado
 }
 
@@ -32,6 +32,18 @@ const OLLAMA_API_KEY = Deno.env.get("OLLAMA_API_KEY");
 const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || "";
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
+
+// Meta AI Configuration
+const META_API_KEY = Deno.env.get("META_API_KEY") || Deno.env.get("MODEL_API_KEY") || "";
+const META_BASE_URL = (Deno.env.get("META_BASE_URL") || "https://api.meta.ai/v1").replace(/\/+$/, "");
+const META_MODEL = Deno.env.get("META_MODEL") || "meta-llama-3.1-405b-instruct";
+
+// Meta AI é o provedor PRIMÁRIO quando a chave está configurada.
+// Tem prioridade sobre FCC e Emergent.
+function isMetaAllowed(opts: ChatOptions): boolean {
+  if (opts.preferProvider === "meta") return true;
+  return !!META_API_KEY;
+}
 
 // Emergent é o provedor primário quando habilitado via EMERGENT_ENABLED.
 // FCC é usado como fallback quando Emergent não está disponível.
@@ -697,10 +709,54 @@ async function chatClaudeFCC(opts: ChatOptions) {
   }
 }
 
+async function chatMeta(opts: ChatOptions) {
+  if (!META_API_KEY) return { ok: false as const, status: 0, error: "META_API_KEY ou MODEL_API_KEY ausente" };
+  const systemMessages: string[] = [];
+  const apiMessages = opts.messages
+    .filter((m) => m.role !== "system")
+    .map((m) => ({
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: messageToText(m.content),
+    }));
+  for (const m of opts.messages) if (m.role === "system") systemMessages.push(messageToText(m.content));
+  try {
+    const resp = await fetchWithTimeout(`${META_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${META_API_KEY}`,
+        "ngrok-skip-browser-warning": "true",
+      },
+      body: JSON.stringify({
+        model: opts.model || META_MODEL,
+        max_tokens: opts.maxTokens || 16000,
+        stream: false,
+        messages: [
+          ...(systemMessages.length ? [{ role: "system", content: systemMessages.join("\n\n") }] : []),
+          ...apiMessages,
+        ],
+        ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
+        ...(opts.response_format ? { response_format: opts.response_format } : {}),
+      }),
+    }, opts.timeoutMs || 300000);
+    if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text() };
+    const data = await resp.json();
+    const content = String(data?.choices?.[0]?.message?.content || "").trim();
+    if (!content) return { ok: false as const, status: 0, error: "Meta AI retornou resposta vazia" };
+    return { ok: true as const, provider: "meta", model: opts.model || META_MODEL, data: { choices: [{ message: { role: "assistant", content } }] } };
+  } catch (error) {
+    return { ok: false as const, status: 0, error: String(error instanceof Error ? error.message : error) };
+  }
+}
+
 export async function chatCompletion(opts: ChatOptions) {
   // Permite forçar um provider específico (ex.: "emergent" para análise de casos).
   if (opts.preferProvider && opts.preferProvider !== "auto") {
-    if (opts.preferProvider === "emergent") {
+    if (opts.preferProvider === "meta" && META_API_KEY) {
+      const r = await chatMeta(opts);
+      if (r.ok) return r;
+      console.warn("⚠️ Meta AI (forçado) falhou, caindo para fallback:", r.status, r.error?.slice?.(0, 200));
+    } else if (opts.preferProvider === "emergent") {
       const r = await chatEmergent(opts);
       if (r.ok) return r;
       console.warn("⚠️ Emergent (forçado) falhou, caindo para fallback:", r.status, r.error?.slice?.(0, 200));
@@ -716,7 +772,12 @@ export async function chatCompletion(opts: ChatOptions) {
       const r = await chatOllama(opts); if (r.ok) return r;
     }
   }
-  // Order: Claude FCC (primário) → Emergent (fallback) → Ollama → Lovable → Gemini (direct)
+  // Order: Meta AI (primário) → Claude FCC → Emergent (fallback) → Ollama → Lovable → Gemini (direct)
+  if (isMetaAllowed(opts)) {
+    const r = await chatMeta(opts);
+    if (r.ok) return r;
+    console.warn("⚠️ Meta AI falhou, caindo para FCC/Emergent/Ollama/Lovable/Gemini:", r.status, r.error?.slice?.(0, 200));
+  }
   if (FCC_BASE_URL) {
     const r = await chatClaudeFCC(opts);
     if (r.ok) return r;
@@ -844,6 +905,59 @@ async function imageEmergent(opts: ImageOptions) {
     lastError = `Emergent ${model} não retornou imagem`;
   }
   return { ok: false as const, error: lastError || "Emergent não retornou imagem" };
+}
+
+async function imageMeta(opts: ImageOptions) {
+  if (!META_API_KEY) return { ok: false as const, error: "META_API_KEY ou MODEL_API_KEY ausente" };
+  const safePrompt = opts.prompt;
+  // Tenta endpoint OpenAI-compatível /images/generations (se Meta fornecer)
+  const models = ["meta-llama-3.1-405b-instruct", "emu-3", "emu-2"];
+  let lastError = "";
+  for (const model of models) {
+    try {
+      const resp = await fetchWithTimeout(`${META_BASE_URL}/images/generations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${META_API_KEY}`,
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify({
+          model,
+          prompt: safePrompt,
+          size: opts.size || "1024x1024",
+          quality: opts.quality || "high",
+          n: 1,
+          response_format: "b64_json",
+        }),
+      }, 60000);
+      if (!resp.ok) {
+        const txt = await resp.text();
+        lastError = `Meta[${model}] ${resp.status}: ${txt.slice(0, 200)}`;
+        // Se 404 ou model não suportado, tenta próximo
+        if (resp.status === 404 || resp.status === 400) continue;
+        return { ok: false as const, error: lastError };
+      }
+      const data = await resp.json();
+      const b64 = data?.data?.[0]?.b64_json || data?.data?.[0]?.url;
+      if (b64) {
+        // Se for URL, baixa e converte para base64
+        if (b64.startsWith("http")) {
+          const imgResp = await fetch(b64);
+          const buf = new Uint8Array(await imgResp.arrayBuffer());
+          let bin = "";
+          for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+          return { ok: true as const, b64: btoa(bin), provider: "meta" };
+        }
+        return { ok: true as const, b64, provider: "meta" };
+      }
+      lastError = `Meta[${model}] não retornou imagem`;
+    } catch (error) {
+      lastError = `Meta[${model}] ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  console.warn("⚠️ Meta AI geração de imagem não disponível (modelos Llama são text-only), caindo para fallback:", lastError);
+  return { ok: false as const, error: "Meta AI não suporta geração de imagem nativamente. Use Lovable, Gemini ou Pollinations." };
 }
 
 const compactText = (value: string, max = 420) => (value || "")
@@ -987,10 +1101,26 @@ export async function generateImage(opts: ImageOptions) {
     if (r.ok) return r;
     return { ok: false as const, error: r.error || "Gemini falhou", provider: "gemini" };
   }
+  if (pref === "meta") {
+    if (!META_API_KEY) return { ok: false as const, error: "META_API_KEY ausente", provider: "meta" };
+    const r = await imageMeta(faceSafeOpts);
+    if (r.ok) return r;
+    // Meta AI não tem geração de imagem nativa - cai para Pollinations
+    console.warn("⚠️ Meta AI imagem falhou (text-only), caindo para Pollinations:", r.error);
+    const rp = await imagePollinations(faceSafeOpts);
+    if (rp.ok) return rp;
+    return { ok: false as const, error: r.error || "Meta AI falhou", provider: "meta" };
+  }
 
-  // auto: QUALIDADE PRIMEIRO — tenta Lovable (gpt-image-2) → Gemini (2.5 Flash Image) → Pollinations (Flux grátis)
+  // auto: QUALIDADE PRIMEIRO — Meta AI (se disponível) → Lovable (gpt-image-2) → Gemini (2.5 Flash Image) → Pollinations (Flux grátis)
   // Emergent Universal Key precisa $5+ lifetime para acesso externo - pula se negado
   let emergentTried = false;
+  // Tenta Meta AI primeiro (mas avisa que Llama é text-only)
+  if (META_API_KEY) {
+    const r = await imageMeta(faceSafeOpts);
+    if (r.ok) return r;
+    console.warn("⚠️ Meta AI imagem não disponível (modelos Llama são text-only), tentando Lovable/Gemini/Pollinations");
+  }
   if (EMERGENT_KEY) {
     const r = await imageEmergent(faceSafeOpts);
     if (r.ok) return r;
