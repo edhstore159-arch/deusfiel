@@ -77,8 +77,6 @@ services:
         value: "true"
       - key: FCC_BASE_URL
         value: https://october-detached-tipped.ngrok-free.dev
-      - key: FCC_AUTH_TOKEN
-        value: freecc
       - key: FCC_MODEL
         value: claude-sonnet-5-5
       # Ollama via ngrok (fallback)
