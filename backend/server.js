@@ -59,7 +59,7 @@ const authBackup = createAuthBackup(supabaseDb);
 async function callChatAiFunction({ message, history = [], sessionId = null, userId = null, wantAudio = false, returnAnalysis = false }) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("chat-ai indisponível: credenciais do backend ausentes");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.CHAT_AI_TIMEOUT_MS) || 45000);
   try {
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai`, {
       method: "POST",
@@ -2949,25 +2949,53 @@ async function autoReply(jid, userText, contactName) {
   const antiRepetitionContext = lastReplies.length
     ? `\nANTI-REPETIÇÃO: Não repita respostas anteriores. Responda apenas à última mensagem.`
     : "";
-  // Usa o prompt completo do treinamento jurídico (sem truncar)
-  const systemContent = isLawyerMode
-    ? `${activePrompt}\nNome do contato: ${contactName || "Cliente"}.`
-    : `${SECRETARIA_SYSTEM_PROMPT}\nNome do contato: ${contactName || "Cliente"}.${antiRepetitionContext}`;
-  const messagesPayload = [
-    { role: "system", content: systemContent },
-    ...history.slice(-20),
-    { role: "user", content: userText },
-  ];
-  recordAutoReply({ step: "ai_request", jid, providers: ["zen"], model: "deepseek-v4-flash-free", mode: currentMode });
-  let result;
-  try {
-    result = await callAI(messagesPayload, { temperature: 0.7, userText, whatsapp: true, isLawyerMode, activePrompt });
-  } catch (e) {
-    recordAutoReply({ step: "ai_error", jid, error: e?.message || String(e) });
-    result = { ok: false, error: e?.message || String(e) };
+
+  let rawReply;
+  let usedFallback = false;
+
+  if (isLawyerMode) {
+    // Modo advogado: usa callAI local (Edge Function não suporta modo advogado ainda)
+    const systemContent = `${activePrompt}\nNome do contato: ${contactName || "Cliente"}.`;
+    const messagesPayload = [
+      { role: "system", content: systemContent },
+      ...history.slice(-20),
+      { role: "user", content: userText },
+    ];
+    recordAutoReply({ step: "ai_request", jid, providers: ["zen"], model: "deepseek-v4-flash-free", mode: currentMode });
+    let result;
+    try {
+      result = await callAI(messagesPayload, { temperature: 0.7, userText, whatsapp: true, isLawyerMode, activePrompt });
+    } catch (e) {
+      recordAutoReply({ step: "ai_error", jid, error: e?.message || String(e) });
+      result = { ok: false, error: e?.message || String(e) };
+    }
+    usedFallback = !result.ok;
+    rawReply = usedFallback ? buildLocalLegalReply(jid, userText, contactName) : result.reply;
+  } else {
+    // Modo secretária: usa Supabase Edge Function chat-ai (funciona 24/7, sem depender de PC local)
+    recordAutoReply({ step: "ai_request", jid, providers: ["chat-ai"], model: "edge-function", mode: "secretary" });
+    try {
+      const edgeResult = await callChatAiFunction({
+        message: userText,
+        history: history.slice(-20).map(h => ({ role: h.role, content: h.content })),
+        sessionId: `whatsapp:${jid}`,
+        userId: jid,
+        wantAudio: false,
+        returnAnalysis: false
+      });
+      // Edge Function retorna 'response' em vez de 'reply'
+      rawReply = edgeResult.response || edgeResult.reply || buildLocalLegalReply(jid, userText, contactName);
+      usedFallback = !edgeResult.response && !edgeResult.reply;
+      if (!usedFallback) {
+        recordAutoReply({ step: "ai_success", jid, provider: edgeResult.provider || "edge-function", reply: rawReply.slice(0, 200) });
+      }
+    } catch (e) {
+      recordAutoReply({ step: "ai_error", jid, error: e?.message || String(e) });
+      usedFallback = true;
+      rawReply = buildLocalLegalReply(jid, userText, contactName);
+    }
   }
-  const usedFallback = !result.ok;
-  let rawReply = usedFallback ? buildLocalLegalReply(jid, userText, contactName) : result.reply;
+
   let reply = cleanRepeatedText(removeTemporalLeaks(rawReply, userText));
 
   // Anti-repetição: se resposta é quase igual à anterior, regenera com fallback local
@@ -3871,10 +3899,21 @@ app.get("/api/whatsapp/ai-test", async (_req, res) => {
     lovable_model: AI_MODEL,
     bot_enabled: whatsappConfig.bot_enabled,
   };
-  const result = await callAI([
-    { role: "system", content: "Responda apenas com a palavra OK." },
-    { role: "user", content: "ping" },
-  ]);
+  // Testa Edge Function chat-ai (funciona 24/7)
+  let result;
+  try {
+    const edgeResult = await callChatAiFunction({
+      message: "ping",
+      history: [],
+      sessionId: "test",
+      userId: "test",
+      wantAudio: false,
+      returnAnalysis: false
+    });
+    result = { ok: true, reply: edgeResult.response || "OK", provider: edgeResult.provider || "edge-function" };
+  } catch (e) {
+    result = { ok: false, error: e?.message || String(e) };
+  }
   res.json({ ok: result.ok, fallback: !result.ok, ...info, result });
 });
 
@@ -4535,63 +4574,92 @@ app.post("/api/chat/message", async (req, res) => {
   if (!message) return res.status(400).json({ error: "message vazio" });
   const history = Array.isArray(req.body?.history) ? req.body.history : [];
   const normalizedHistory = history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }));
-  const lastReplies = recentAssistantReplies(normalizedHistory);
-  const antiRepetitionContext = lastReplies.length
-    ? `\nANTI-REPETIÇÃO OPERACIONAL INTERNA:\nUse o histórico apenas para contexto. Não copie, liste ou recite respostas anteriores. Responda somente à última mensagem do cliente, avançando a conversa.`
-    : "";
-  const firstNameWeb = String(req.body?.visitor_name || "Cliente").split(" ")[0] || "Cliente";
-  let webPrompt = AI_SYSTEM_PROMPT;
+  const sessionId = req.body?.session_id || `session-${Date.now()}`;
+  const userId = req.body?.visitor_id || req.body?.session_id || "web";
+
+  // Usa Supabase Edge Function chat-ai (funciona 24/7, sem depender de PC local)
   try {
-    if (supabaseDb) {
-      const { data: evolvedRow } = await supabaseDb
-        .from("agent_prompts")
-        .select("prompt")
-        .eq("agent_type", "secretary")
-        .eq("is_active", true)
-        .order("version", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (evolvedRow?.prompt && evolvedRow.prompt.trim().length > 100) {
-        webPrompt = evolvedRow.prompt;
+    const edgeResult = await callChatAiFunction({
+      message,
+      history: normalizedHistory,
+      sessionId,
+      userId,
+      wantAudio: false,
+      returnAnalysis: false
+    });
+    // Edge Function já trata: saudações, data/hora, obrigado, handoff, retomada, info escritório, agendamento
+    let rawReply = edgeResult.response || edgeResult.reply || buildLocalLegalReply(sessionId, message, req.body?.visitor_name || "Cliente");
+    const handoff = edgeResult.handoff || /HANDOFF[_\s-]*K[EÊ]NIA/i.test(rawReply);
+    const reply = cleanRepeatedText(removeTemporalLeaks(rawReply, message)).trim();
+    res.json({
+      session_id: edgeResult.session_id || sessionId,
+      response: reply,
+      audio_base64: edgeResult.audio_base64 || null,
+      handoff,
+      speaker: edgeResult.speaker || (handoff ? "Dra. Kênia Garcia" : "Assistente virtual"),
+      analysis: edgeResult.analysis || { acertividade: 90, qualificacao: "ok" },
+    });
+  } catch (e) {
+    console.error("[chat/message] Edge Function error:", e?.message);
+    // Fallback local se Edge Function falhar
+    const lastReplies = recentAssistantReplies(normalizedHistory);
+    const antiRepetitionContext = lastReplies.length
+      ? `\nANTI-REPETIÇÃO OPERACIONAL INTERNA:\nUse o histórico apenas para contexto. Não copie, liste ou recite respostas anteriores. Responda somente à última mensagem do cliente, avançando a conversa.`
+      : "";
+    const firstNameWeb = String(req.body?.visitor_name || "Cliente").split(" ")[0] || "Cliente";
+    let webPrompt = AI_SYSTEM_PROMPT;
+    try {
+      if (supabaseDb) {
+        const { data: evolvedRow } = await supabaseDb
+          .from("agent_prompts")
+          .select("prompt")
+          .eq("agent_type", "secretary")
+          .eq("is_active", true)
+          .order("version", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (evolvedRow?.prompt && evolvedRow.prompt.trim().length > 100) {
+          webPrompt = evolvedRow.prompt;
+        }
       }
+    } catch {}
+    let result = isThanksMessage(message)
+      ? { ok: true, provider: "thanks-rule", reply: buildThanksReply(normalizedHistory, firstNameWeb) }
+      : userAskedOfficeInfo(message)
+      ? { ok: true, provider: "office-info-rule", reply: buildOfficeInfoReply() }
+      : isHandoffRequest(message)
+      ? { ok: true, provider: "handoff-rule", reply: buildHandoffReply(firstNameWeb) }
+      : isResumeRequest(message)
+      ? { ok: true, provider: "resume-rule", reply: buildResumeReply(normalizedHistory, firstNameWeb) }
+      : await callAI([
+        { role: "system", content: `${webPrompt}\n${saoPauloTemporalContext()}${antiRepetitionContext}` },
+        ...normalizedHistory,
+        { role: "user", content: message },
+      ], { temperature: 0.72, userText: message });
+    let rawReply = result.ok ? result.reply : buildLocalLegalReply(sessionId, message, req.body?.visitor_name || "Cliente");
+    if (result.ok && (isHistoryDumpReply(rawReply) || isNearDuplicateReply(rawReply, normalizedHistory))) {
+      const retry = await callAI([
+        { role: "system", content: `${webPrompt}\n${saoPauloTemporalContext()}\nCORREÇÃO OBRIGATÓRIA: a resposta candidata repetiu uma mensagem anterior. Gere uma resposta nova, curta, útil, sem saudação inicial e sem repetir perguntas já feitas.` },
+        ...normalizedHistory,
+        { role: "user", content: message },
+      ], { temperature: 0.9, userText: message });
+      if (retry.ok) {
+        result = retry;
+        rawReply = retry.reply;
+      }
+      if (isHistoryDumpReply(rawReply) || isNearDuplicateReply(rawReply, normalizedHistory)) rawReply = buildNonRepeatingFallback(message, req.body?.visitor_name || "Cliente");
     }
-  } catch (e) { /* use default */ }
-  let result = isThanksMessage(message)
-    ? { ok: true, provider: "thanks-rule", reply: buildThanksReply(normalizedHistory, firstNameWeb) }
-    : userAskedOfficeInfo(message)
-    ? { ok: true, provider: "office-info-rule", reply: buildOfficeInfoReply() }
-    : isHandoffRequest(message)
-    ? { ok: true, provider: "handoff-rule", reply: buildHandoffReply(firstNameWeb) }
-    : isResumeRequest(message)
-    ? { ok: true, provider: "resume-rule", reply: buildResumeReply(normalizedHistory, firstNameWeb) }
-    : await callAI([
-      { role: "system", content: `${webPrompt}\n${saoPauloTemporalContext()}${antiRepetitionContext}` },
-      ...normalizedHistory,
-      { role: "user", content: message },
-    ], { temperature: 0.72, userText: message });
-  let rawReply = result.ok ? result.reply : buildLocalLegalReply(req.body?.session_id || "web", message, req.body?.visitor_name || "Cliente");
-  if (result.ok && (isHistoryDumpReply(rawReply) || isNearDuplicateReply(rawReply, normalizedHistory))) {
-    const retry = await callAI([
-      { role: "system", content: `${webPrompt}\n${saoPauloTemporalContext()}\nCORREÇÃO OBRIGATÓRIA: a resposta candidata repetiu uma mensagem anterior. Gere uma resposta nova, curta, útil, sem saudação inicial e sem repetir perguntas já feitas.` },
-      ...normalizedHistory,
-      { role: "user", content: message },
-    ], { temperature: 0.9, userText: message });
-    if (retry.ok) {
-      result = retry;
-      rawReply = retry.reply;
-    }
-    if (isHistoryDumpReply(rawReply) || isNearDuplicateReply(rawReply, normalizedHistory)) rawReply = buildNonRepeatingFallback(message, req.body?.visitor_name || "Cliente");
+    const handoff = /HANDOFF[_\s-]*K[EÊ]NIA/i.test(rawReply);
+    const reply = cleanRepeatedText(removeTemporalLeaks(rawReply, message)).trim();
+    res.json({
+      session_id,
+      response: reply,
+      audio_base64: null,
+      handoff,
+      speaker: handoff ? "Dra. Kênia Garcia" : "Assistente virtual",
+      analysis: { acertividade: result.ok ? 90 : 70, qualificacao: result.ok ? "ok" : "fallback" },
+    });
   }
-  const handoff = /HANDOFF[_\s-]*K[EÊ]NIA/i.test(rawReply);
-  const reply = cleanRepeatedText(removeTemporalLeaks(rawReply, message)).trim();
-  res.json({
-    session_id: req.body?.session_id || `session-${Date.now()}`,
-    response: reply,
-    audio_base64: null,
-    handoff,
-    speaker: handoff ? "Dra. Kênia Garcia" : "Assistente virtual",
-    analysis: { acertividade: result.ok ? 90 : 70, qualificacao: result.ok ? "ok" : "fallback" },
-  });
 });
 
 registerAiBuilderRoutes(app);
@@ -4641,12 +4709,17 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
       ...history.slice(-20).map((h) => ({ role: h.role, content: h.content })),
     ];
 
-    // Chama cadeia de providers (Ollama primeiro agora)
-    const result = await callAI(messages, { userText: text });
+    // Chama Supabase Edge Function chat-ai (funciona 24/7, sem depender de PC local)
+    const result = await callChatAiFunction({
+      message: text,
+      history: history.slice(-20).map(h => ({ role: h.role, content: h.content })),
+      sessionId: `whatsapp:${normJid}`,
+      userId: normJid,
+      wantAudio: false,
+      returnAnalysis: false
+    });
 
-    let reply = result.ok
-      ? result.reply
-      : buildLocalLegalReply(normJid, text, name || phone);
+    let reply = result.response || result.reply || buildLocalLegalReply(normJid, text, name || phone);
 
     // Anti-duplicação
     if (isNearDuplicateReply(reply, history)) {
