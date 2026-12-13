@@ -72,18 +72,14 @@ services:
         sync: false
       - key: EMERGENT_API_KEY
         value: sk-emergent-8F74a43CfA3Be486a4
-      # FCC (Free Claude Code) - PRIMARY PROVIDER
-      - key: FCC_ENABLED
-        value: "true"
-      - key: FCC_BASE_URL
-        value: https://october-detached-tipped.ngrok-free.dev
-      - key: FCC_MODEL
-        value: claude-sonnet-5-5
-      # Ollama via ngrok (fallback)
-      - key: OLLAMA_URL
+      # LLM Providers - configure no dashboard da Render (sync: false)
+      # A Edge Function chat-ai já usa Gemini/OpenRouter/Lovable do Supabase
+      - key: ZEN_API_KEY
         sync: false
-      - key: OLLAMA_MODEL
-        value: qwen2.5:3b-instruct
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: EMERGENT_API_KEY
+        value: sk-emergent-8F74a43CfA3Be486a4
       # Baileys Config
       - key: AUTH_DIR
         value: ./auth
