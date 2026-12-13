@@ -92,3 +92,13 @@ services:
         value: production
       - key: PORT
         value: "8080"
+
+      # free-claude-code (FCC) - Fly.io proxy
+      - key: FCC_ENABLED
+        value: "true"
+      - key: FCC_BASE_URL
+        value: https://fcc-deusfiel.fly.dev
+      - key: FCC_AUTH_TOKEN
+        sync: false
+      - key: FCC_MODEL
+        value: open_router/meta-llama/llama-3.2-3b-instruct
