@@ -14,9 +14,9 @@ import {
   AlertTriangle, BookOpen, Loader2, RefreshCcw, Pause, Play,
 } from "lucide-react";
 
-// Backend API - usa free-claude-code no Fly.io (FCC) como provider principal
+// Backend API - usa Edge Function (Supabase) que roda 100% na nuvem
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "https://backend-gygy.onrender.com";
-const CHAT_AI_URL = `${BACKEND_URL}/api/chat/multi-modelo`;
+const CHAT_AI_URL = `${BACKEND_URL}/api/chat/message`;
 
 /**
  * Player de áudio nativo HTML5 que usa Blob URL em vez de data: URL.
@@ -190,14 +190,12 @@ export default function ChatIA() {
       const { data } = await axios.post(
         CHAT_AI_URL,
         {
-          provider: "claude-fcc",
-          model: "open_router/meta-llama/llama-3.2-3b-instruct",
-          messages: [
-            { role: "system", content: "Você é Kênia Garcia, advogada brasileira. Responda de forma acolhedora, humana e direta. Use linguagem simples, evite juridiquês. Seja empática mas profissional. Dê orientações práticas iniciais." },
-            ...messages.map(m => ({ role: m.role, content: m.content })),
-            { role: "user", content: msg }
-          ],
-          stream: false
+          message: msg,
+          history: messages.map(m => ({ role: m.role, content: m.content })),
+          session_id: sessionId || `session-${Date.now()}`,
+          user_id: name || "visitante",
+          want_audio: true,
+          return_analysis: true,
         },
         {
           timeout: 90000,
@@ -206,14 +204,18 @@ export default function ChatIA() {
           }
         }
       );
+      setSessionId(data.session_id);
+      localStorage.setItem('chat_session_id', data.session_id);
       const newMsg = {
         role: "assistant",
         content: data.response,
-        audio_base64: null, // backend não retorna áudio por enquanto
+        audio_base64: data.audio_base64,
       };
       setMessages((prev) => [...prev, newMsg]);
-      // analysis não disponível via multi-modelo por enquanto
-      // if (data.analysis) setAnalysis(data.analysis);
+      if (data.analysis) setAnalysis(data.analysis);
+      if (autoplay && data.audio_base64) {
+        setTimeout(() => playAudio(data.audio_base64, messages.length + 1), 250);
+      }
     } catch (err) {
       toast.error("Erro ao conversar com a IA. Tente novamente.");
       setMessages((prev) => [
