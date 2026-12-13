@@ -35,15 +35,6 @@ services:
       # O Baileys roda em serviço SEPARADO (deusfiel-baileys); não spawnar sidecar extra.
       - key: RENDER_DISABLE_BAILEYS_SPAWN
         value: "true"
-      # free-claude-code (FCC) - Fly.io proxy
-      - key: FCC_ENABLED
-        value: "true"
-      - key: FCC_BASE_URL
-        value: https://fcc-deusfiel.fly.dev
-      - key: FCC_AUTH_TOKEN
-        sync: false
-      - key: FCC_MODEL
-        value: open_router/meta-llama/llama-3.2-3b-instruct
       # URL do sidecar Baileys (preenchido automaticamente pelo Render após deploy)
       # Serviço real: baileys-service-lvcj
       - key: BAILEYS_URL
