@@ -8,7 +8,7 @@ Como fica:
 - **Dados do painel**: Supabase
 
 ## 1. Railway (serviço do WhatsApp)
-1. No serviço da Railway: **Settings → Root Directory** = `baileys-service`.
+1. O serviço da Railway usa o repositório `edhstore159-arch/baileys-whatsapp` (branch `main`, Root Directory vazio). A pasta `baileys-service` aqui é uma cópia igual.
 2. **Settings → Networking → Generate Domain**. Copie o endereço (ex: `https://deusfiel-baileys.up.railway.app`).
 3. **Variables**:
 
