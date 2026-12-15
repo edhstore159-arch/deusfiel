@@ -1,38 +1,51 @@
 /* ──────────────────────────────────────────── */
 /* SITE IMAGES VIEW — Imagens do Site Kênia Garcia */
 /* ──────────────────────────────────────────── */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card } from "@/kenia/components/ui/card";
 import { Button } from "@/kenia/components/ui/button";
 import { Badge } from "@/kenia/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/kenia/components/ui/dialog";
-import { Image, Download, ClipboardCheck } from "lucide-react";
+import { Image, Download, ClipboardCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
+// Importa dinamicamente todas as imagens da pasta
+const imageModules = import.meta.glob("/images/kenia-garcia/*", { eager: true, import: "default" });
+
+const CATEGORY_MAP = {
+  "logo": { category: "branding", label: "Marca", icon: "🎨", bg: "bg-gold-100", text: "text-gold-700", border: "border-gold-200" },
+  "dra-kenia": { category: "team", label: "Equipe", icon: "👤", bg: "bg-blue-100", text: "text-blue-700", border: "border-blue-200" },
+};
+
+const buildSiteImages = () => {
+  const images = [];
+  for (const [path, module] of Object.entries(imageModules)) {
+    const fileName = path.split("/").pop() || "";
+    const id = fileName.replace(/\.[^.]+$/, "");
+    let title = id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    let categoryInfo = CATEGORY_MAP["logo"];
+    if (id.startsWith("dra-kenia")) categoryInfo = CATEGORY_MAP["dra-kenia"];
+    else if (id.startsWith("logo")) categoryInfo = CATEGORY_MAP["logo"];
+    images.push({
+      id,
+      title,
+      src: module,
+      description: `Imagem do site: ${title}`,
+      category: categoryInfo.category,
+      categoryInfo,
+    });
+  }
+  return images;
+};
+
 export default function SiteImagesView() {
-  const siteImages = [
-    {
-      id: "logo-kg",
-      title: "Logo Kênia Garcia",
-      src: "/images/kenia-garcia/logo-kg.png",
-      description: "Logotipo oficial da Kênia Garcia Advocacia",
-      category: "branding",
-    },
-    {
-      id: "dra-kenia-enhanced",
-      title: "Dra. Kênia Garcia - Foto Principal",
-      src: "/images/kenia-garcia/dra-kenia-enhanced.jpg",
-      description: "Foto profissional da advogada Kênia Garcia (versão aprimorada)",
-      category: "team",
-    },
-    {
-      id: "dra-kenia-about",
-      title: "Dra. Kênia Garcia - Foto Sobre",
-      src: "/images/kenia-garcia/dra-kenia-about.jpg",
-      description: "Foto da advogada Kênia Garcia para seção 'Sobre'",
-      category: "team",
-    },
-  ];
+  const [siteImages, setSiteImages] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setSiteImages(buildSiteImages());
+    setLoading(false);
+  }, []);
 
   const [selectedImage, setSelectedImage] = useState(null);
 
