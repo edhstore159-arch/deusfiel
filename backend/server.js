@@ -59,7 +59,7 @@ const authBackup = createAuthBackup(supabaseDb);
 async function callChatAiFunction({ message, history = [], sessionId = null, userId = null, wantAudio = false, returnAnalysis = false }) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("chat-ai indisponível: credenciais do backend ausentes");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(process.env.CHAT_AI_TIMEOUT_MS) || 45000);
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.CHAT_AI_TIMEOUT_MS) || 20000);
   try {
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/chat-ai`, {
       method: "POST",
@@ -207,7 +207,8 @@ const normalizeOllamaBaseUrl = (value) => {
     .replace(/\/api\/?$/i, "");
   return withoutEndpoint || "http://127.0.0.1:11434";
 };
-const OLLAMA_BASE_URL = normalizeOllamaBaseUrl(OLLAMA_RAW_URL);
+// Túnel ngrok/localhost não existe na nuvem: ignora para não atrasar a resposta.
+const OLLAMA_BASE_URL = /ngrok|localhost|127\.0\.0\.1/i.test(OLLAMA_RAW_URL) ? "" : normalizeOllamaBaseUrl(OLLAMA_RAW_URL);
 const OLLAMA_URL = `${OLLAMA_BASE_URL}/api/generate`;
 const OLLAMA_TAGS_URL = `${OLLAMA_BASE_URL}/api/tags`;
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen2.5:3b-instruct";
@@ -2318,7 +2319,7 @@ async function callAI(messagesPayload, options = {}) {
   // Determina ordem de prioridade dos providers baseada em créditos do Emergent
   const basePriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
   // Ordem desejada: Claude (FCC) primeiro, depois OpenRouter (Nemotron), depois os demais
-  const providerPriority = ["fcc", "openrouter", ...basePriority.filter((p) => p !== "fcc" && p !== "openrouter")];
+  const providerPriority = basePriority;
 
   // Filtra apenas providers que têm as keys/config necessárias
   const availableProviders = providerPriority.filter(p => {

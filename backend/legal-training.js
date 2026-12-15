@@ -228,11 +228,10 @@ export async function checkEmergentCredits(apiKey) {
 export async function getProviderPriority(emergentKey, fccEnabled) {
   // FCC (Claude) sempre primeiro - funciona sem chave externa
   if (fccEnabled) {
-    console.log("[Provider Priority] FCC (Claude) como primário, fallbacks: zen → openrouter → ollama");
-    return ['fcc', 'zen', 'openrouter', 'ollama'];
+    return ['fcc', 'nvidia', 'zen', 'openrouter', 'emergent', 'ollama', 'pollinations'];
   }
 
   // Se FCC não estiver habilitado, usa Zen/OpenRouter como primários
-  console.log("[Provider Priority] FCC desabilitado, usando: zen → openrouter → ollama");
-  return ['zen', 'openrouter', 'ollama'];
+  // Nuvem 24h: NVIDIA (Nemotron) → Zen → OpenRouter → Emergent → Ollama (se público) → Pollinations (grátis)
+  return ['nvidia', 'zen', 'openrouter', 'emergent', 'ollama', 'pollinations'];
 }
