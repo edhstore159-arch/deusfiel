@@ -10,7 +10,9 @@ export interface ChatOptions {
   timeoutMs?: number;
   maxTokens?: number;
   preferFastProvider?: boolean;
-  preferProvider?: "auto" | "meta" | "emergent" | "lovable" | "gemini" | "ollama";
+  preferProvider?: "auto" | "meta" | "emergent" | "lovable" | "gemini" | "ollama" | "fcc" | "zen";
+  strictProvider?: boolean;
+  strictModel?: boolean;
   allowEmergent?: boolean;
 }
 
@@ -34,6 +36,8 @@ const FCC_RAW_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || 
 const FCC_BASE_URL = isUnsupportedOllamaHost(FCC_RAW_URL) ? "" : FCC_RAW_URL;
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
+const ZEN_API_KEY = Deno.env.get("ZEN_API_KEY") || "";
+const ZEN_BASE_URL = "https://opencode.ai/zen/v1/chat/completions";
 
 // Meta AI Configuration
 const META_API_KEY = Deno.env.get("META_API_KEY") || Deno.env.get("MODEL_API_KEY") || "";
@@ -378,7 +382,8 @@ function handInstructionFor(prompt: string) {
 
 async function chatLovable(opts: ChatOptions) {
   if (!LOVABLE_KEY) return { ok: false as const, status: 0, error: "LOVABLE_API_KEY ausente" };
-  const model = toLovableChatModel(opts.model);
+  const model = opts.strictModel ? opts.model || "" : toLovableChatModel(opts.model);
+  if (!model) return { ok: false as const, status: 0, error: "Modelo Lovable não informado" };
   try {
     const resp = await fetchWithTimeout("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
@@ -507,7 +512,9 @@ function messagesToGeminiContents(messages: ChatMessage[]) {
 async function chatGemini(opts: ChatOptions) {
   if (!GEMINI_KEY) return { ok: false as const, status: 0, error: "GEMINI_API_KEY ausente" };
   const { system, contents } = messagesToGeminiContents(opts.messages);
-  const model = "gemini-2.5-flash";
+  const model = opts.strictModel
+    ? opts.model?.replace(/^google\//i, "") || "gemini-2.5-flash"
+    : "gemini-2.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`;
   const body: any = { contents };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
@@ -546,7 +553,7 @@ export async function chatEmergent(opts: ChatOptions) {
   if (!isEmergentAllowed(opts)) return { ok: false as const, status: 0, error: "Emergent desabilitado no painel" };
   let lastError = "";
   let lastStatus = 0;
-  for (const model of emergentCandidates(opts.model)) try {
+  for (const model of emergentCandidates(opts.model, opts.strictModel)) try {
     const resp = await fetchWithTimeout("https://integrations.emergentagent.com/llm/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${EMERGENT_KEY}` },
@@ -580,8 +587,9 @@ export async function chatEmergent(opts: ChatOptions) {
   return { ok: false as const, status: lastStatus, error: lastError || "Nenhum modelo Emergent aceito" };
 }
 
-function emergentCandidates(model = "") {
+function emergentCandidates(model = "", strictModel = false) {
   const requested = model.trim();
+  if (requested && strictModel) return [requested];
   const base = requested.replace(/^(anthropic|openai|google)\//i, "");
   const candidates = isClaudeModel(requested)
     ? [
@@ -675,6 +683,7 @@ async function chatOllama(opts: ChatOptions) {
 
 async function chatClaudeFCC(opts: ChatOptions) {
   if (!FCC_BASE_URL) return { ok: false as const, status: 0, error: "FCC_BASE_URL ausente" };
+  const model = opts.strictModel && opts.model && opts.model !== "claude-fcc" ? opts.model : FCC_MODEL;
   const systemMessages: string[] = [];
   const apiMessages = opts.messages
     .filter((m) => m.role !== "system")
@@ -694,7 +703,7 @@ async function chatClaudeFCC(opts: ChatOptions) {
         "ngrok-skip-browser-warning": "true",
       },
       body: JSON.stringify({
-        model: FCC_MODEL,
+        model,
         max_tokens: opts.maxTokens || 16000,
         stream: false,
         system: systemMessages.join("\n\n"),
@@ -707,7 +716,12 @@ async function chatClaudeFCC(opts: ChatOptions) {
     const textBlock = (data?.content || []).find((b: any) => b.type === "text");
     const content = String(textBlock?.text || "").replace(/<think>[\s\S]*?<\/think>/giu, "").trim();
     if (!content) return { ok: false as const, status: 0, error: "FCC retornou resposta vazia" };
-    return { ok: true as const, provider: "fcc", model: FCC_MODEL, data: { choices: [{ message: { role: "assistant", content } }] } };
+    return {
+      ok: true as const,
+      provider: "fcc",
+      model,
+      data: { choices: [{ message: { role: "assistant", content } }] },
+    };
   } catch (error) {
     return { ok: false as const, status: 0, error: String(error instanceof Error ? error.message : error) };
   }
@@ -753,7 +767,54 @@ async function chatMeta(opts: ChatOptions) {
   }
 }
 
+async function chatZen(opts: ChatOptions) {
+  if (!ZEN_API_KEY) return { ok: false as const, status: 0, error: "ZEN_API_KEY ausente" };
+  if (!opts.model) return { ok: false as const, status: 0, error: "Modelo Zen não informado" };
+  try {
+    const resp = await fetchWithTimeout(ZEN_BASE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ZEN_API_KEY}` },
+      body: JSON.stringify({
+        model: opts.model,
+        messages: opts.messages,
+        stream: false,
+        ...(typeof opts.temperature === "number" ? { temperature: opts.temperature } : {}),
+        ...(typeof opts.maxTokens === "number" ? { max_tokens: opts.maxTokens } : {}),
+      }),
+    }, opts.timeoutMs || 300000);
+    if (!resp.ok) return { ok: false as const, status: resp.status, error: await resp.text(), model: opts.model };
+    const data = await resp.json();
+    const content = String(data?.choices?.[0]?.message?.content || "").trim();
+    if (!content) return { ok: false as const, status: 0, error: "Zen retornou resposta vazia", model: opts.model };
+    return {
+      ok: true as const,
+      provider: "zen",
+      model: opts.model,
+      data: { choices: [{ message: { role: "assistant", content } }] },
+    };
+  } catch (error) {
+    return {
+      ok: false as const,
+      status: 0,
+      error: String(error instanceof Error ? error.message : error),
+      model: opts.model,
+    };
+  }
+}
+
 export async function chatCompletion(opts: ChatOptions) {
+  if (opts.strictProvider && opts.preferProvider && opts.preferProvider !== "auto") {
+    switch (opts.preferProvider) {
+      case "meta": return chatMeta(opts);
+      case "emergent": return chatEmergent(opts);
+      case "lovable": return chatLovable(opts);
+      case "gemini": return chatGemini(opts);
+      case "ollama": return chatOllama(opts);
+      case "fcc": return chatClaudeFCC(opts);
+      case "zen": return chatZen(opts);
+    }
+  }
+
   // Permite forçar um provider específico (ex.: "emergent" para análise de casos).
   if (opts.preferProvider && opts.preferProvider !== "auto") {
     if (opts.preferProvider === "meta" && META_API_KEY) {

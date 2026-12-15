@@ -239,6 +239,8 @@ export default function JuizVirtual() {
 
     try {
       const outgoing = buildOutgoingMessages(next.slice(0, -1));
+      const selectedAgent = AGENTS.find((agent) => agent.id === model);
+      if (!selectedAgent) throw new Error("Provider/model selecionado não está disponível.");
       const res = await fetch(FN_URL, {
         method: "POST",
         headers: {
@@ -246,7 +248,7 @@ export default function JuizVirtual() {
           Authorization: `Bearer ${ANON}`,
           apikey: ANON,
         },
-        body: JSON.stringify({ messages: outgoing, model, area }),
+        body: JSON.stringify({ messages: outgoing, provider: selectedAgent.provider, model, area }),
       });
 
       const contentType = res.headers.get("content-type") || "";
