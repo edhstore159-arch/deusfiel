@@ -3,7 +3,7 @@
  * - Connects to WhatsApp via QR or pairing code (Baileys)
  * - Exposes minimal HTTP API for the FastAPI backend
  * - Forwards inbound messages to the backend webhook
- * - Persists Baileys auth credentials and keys in Supabase
+ * - Persists Baileys auth on disk (Railway volume) or Supabase (AUTH_STORAGE)
  */
 const express = require("express");
 const QRCode = require("qrcode");
@@ -16,7 +16,7 @@ const {
   Browsers,
   downloadMediaMessage,
 } = require("@whiskeysockets/baileys");
-const { useSupabaseAuthState, clearSupabaseAuthState } = require("./supabaseAuthState");
+const { useAuthState, clearAuthState } = require("./authState");
 
 // Render injects PORT and it must take precedence over BAILEYS_PORT.
 const PORT = parseInt(process.env.PORT || process.env.BAILEYS_PORT || "8002", 10);
@@ -99,7 +99,7 @@ function scheduleStart(delayMs) {
 }
 
 async function startSock() {
-  const auth = await useSupabaseAuthState();
+  const auth = await useAuthState();
   const { version } = await fetchLatestBaileysVersion().catch(() => ({
     version: [2, 3000, 1015901307],
   }));
@@ -161,9 +161,9 @@ async function startSock() {
     console.log("[baileys] connection closed", { code, loggedOut, replaced, qrEnded, attempts: reconnectAttempts });
 
     if (loggedOut || qrEnded) {
-      console.log("[baileys] clearing expired/invalid Supabase auth state");
+      console.log("[baileys] clearing expired/invalid auth state");
       try {
-        await clearSupabaseAuthState();
+        await clearAuthState();
       } catch (error) {
         lastError = error.message;
         console.error("[baileys] could not clear auth state:", error.message);
@@ -332,7 +332,7 @@ async function resetLocalState() {
 
 async function forceNewSession(delay = 1000) {
   await stopSocket();
-  await clearSupabaseAuthState();
+  await clearAuthState();
   await resetLocalState();
   scheduleStart(delay);
 }
@@ -369,7 +369,7 @@ app.get(`${BAILEYS_PREFIX}/qr`, authMiddleware, (_req, res) => {
 app.post(`${BAILEYS_PREFIX}/reconnect`, authMiddleware, async (_req, res) => {
   try {
     await forceNewSession(1000);
-    res.json({ ok: true, message: "Sessão removida do Supabase. Um novo QR aparecerá em instantes." });
+    res.json({ ok: true, message: "Sessão removida. Um novo QR aparecerá em instantes." });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
   }
@@ -387,7 +387,7 @@ app.post(`${BAILEYS_PREFIX}/refresh`, authMiddleware, async (_req, res) => {
 app.post(`${BAILEYS_PREFIX}/logout`, authMiddleware, async (_req, res) => {
   try {
     await stopSocket({ logout: true });
-    await clearSupabaseAuthState();
+    await clearAuthState();
     await resetLocalState();
     scheduleStart(1500);
     res.json({ ok: true });
@@ -398,7 +398,7 @@ app.post(`${BAILEYS_PREFIX}/logout`, authMiddleware, async (_req, res) => {
 app.post("/restart", authMiddleware, async (_req, res) => {
   try {
     await forceNewSession(1000);
-    res.json({ ok: true, message: "Sessão removida do Supabase. Um novo QR aparecerá em instantes." });
+    res.json({ ok: true, message: "Sessão removida. Um novo QR aparecerá em instantes." });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
   }
@@ -446,7 +446,7 @@ app.post("/send-audio", authMiddleware, async (req, res) => {
 app.post("/logout", authMiddleware, async (_req, res) => {
   try {
     await stopSocket({ logout: true });
-    await clearSupabaseAuthState();
+    await clearAuthState();
     await resetLocalState();
     scheduleStart(1500);
     res.json({ ok: true });

@@ -4,7 +4,8 @@ Como fica:
 - **Painel**: Render (site estático `deusfiel-frontend`)
 - **Backend / IA**: Render (`backend-gygy`)
 - **WhatsApp (Baileys + QR Code)**: Railway (pasta `baileys-service`)
-- **Dados e sessão do WhatsApp**: Supabase (tabela `wa_auth_state`)
+- **Sessão do WhatsApp**: disco (volume) da Railway — não usa mais espaço do Supabase
+- **Dados do painel**: Supabase
 
 ## 1. Railway (serviço do WhatsApp)
 1. No serviço da Railway: **Settings → Root Directory** = `baileys-service`.
@@ -13,13 +14,16 @@ Como fica:
 
 | Variável | Valor |
 |---|---|
-| `SUPABASE_URL` | `https://uzzbgjwpfxokagrvmdoa.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | chave *service_role* (Supabase → Project Settings → API) |
+| `AUTH_DIR` | `/data/auth_info` |
 | `BAILEYS_INTERNAL_TOKEN` | uma senha nova inventada por você (ex: `df-2026-xyz123`) |
 | `BACKEND_WEBHOOK` | `https://backend-gygy.onrender.com/api/whatsapp/webhook/baileys` |
 | `CORS_ORIGIN` | endereço do painel (ex: `https://deusfieloficial.onrender.com`) ou `*` |
 
 Não crie `PORT`: a Railway define sozinha.
+
+4. **Volume** (para não pedir QR de novo a cada reinício): no serviço, clique com o botão direito → **Attach Volume** → Mount path `/data` (1 GB basta, custo de centavos).
+   Sem volume funciona, mas após cada reinício/deploy da Railway será preciso escanear um novo QR.
+   (Opcional: `AUTH_STORAGE=supabase` volta a salvar no Supabase — não recomendado enquanto o Supabase estiver lotado.)
 
 ## 2. Render – backend `backend-gygy` → Environment
 | Variável | Valor |
@@ -57,6 +61,11 @@ O `fcc-server` (porta 8082) só funciona com o Mac ligado. Na nuvem ele não é 
 - **Supabase Edge Functions**: o modelo "Claude FCC" agora cai automaticamente no Nemotron da NVIDIA quando não há FCC público.
   1. Supabase → Edge Functions → **Secrets**: `NVIDIA_NIM_API_KEY` = sua chave NVIDIA (nova). Apague `FCC_BASE_URL` e `OLLAMA_URL` se forem ngrok.
   2. Publique as funções atualizadas: `supabase functions deploy multi-model-chat chat-ai` (ou pelo Lovable/painel do Supabase).
+
+## Supabase lotado
+A sessão antiga do WhatsApp ocupava muitas linhas na tabela `wa_auth_state`. Como agora ela fica na Railway, pode liberar espaço:
+Supabase → **SQL Editor** → rode `delete from wa_auth_state;` (apaga só a sessão antiga do WhatsApp; os dados do painel ficam).
+Depois veja em **Settings → Usage** qual limite estourou (banco, tráfego ou chamadas de funções).
 
 ## Manter acordado
 A Railway chama o backend da Render a cada 10 min (`/api/health`), então a Render gratuita não dorme.
