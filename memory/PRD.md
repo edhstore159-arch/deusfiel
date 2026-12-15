@@ -33,3 +33,8 @@
 - transcribe-audio: GEMINI_API_KEY inválida no Supabase (áudio WhatsApp não transcreve)
 - Backend: Baileys interno só com ENABLE_INTERNAL_BAILEYS=true; BAILEYS_URL padrão Railway; rota /refresh
 - Dockerfile → backend Node; Railway keniadstboard build OK mas domínio deusfiel-production.up.railway.app responde 502 (provável porta do domínio; precisa ver logs/config na Railway)
+
+## Preview Emergent (2026-12-15)
+- /app/frontend "start" agora serve o build do painel DeusFiel (deusfiel-preview/server.mjs + dist), ligado ao backend Render e Supabase reais. CRA original: "start:cra".
+- Rebuild: em /tmp/deusfiel (ou clone do repo) `npx vite build` com VITE_* e copiar dist para /app/frontend/deusfiel-preview/dist
+- Login usa contas reais do Supabase (usuário entra com a própria conta)

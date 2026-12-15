@@ -62,7 +62,8 @@
     "zod": "4.6.6"
   },
   "scripts": {
-    "start": "craco start",
+    "start": "node deusfiel-preview/server.mjs",
+    "start:cra": "craco start",
     "build": "craco build",
     "test": "craco test"
   },
