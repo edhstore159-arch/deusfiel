@@ -1,5 +1,5 @@
-// Multi-model chat: Emergent API (primario) → OpenRouter (fallback) → Claude FCC (ultimo recurso).
-// Fallback automatico: quando Emergent acabar credito, usa OpenRouter.
+// Multi-model chat: Provedores diretos (cloud, grátis) → OpenRouter → Claude FCC.
+// Emergent removido como primário (requer $5+ lifetime spend para API externa).
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -12,9 +12,13 @@ const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "sk-xxtVUim9LH01AvL5ZYfecVTWXP9Ib
 
 const OPENROUTER_BASE = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
-const OPENROUTER_FALLBACK_MODELS = [
+// Modelos gratuitos OpenRouter (ordem de preferência)
+const OPENROUTER_FREE_MODELS = [
   "nousresearch/hermes-4-70b",
   "openrouter/free",
+  "meta-llama/llama-3.1-405b-instruct:free",
+  "google/gemma-2-9b-it:free",
+  "mistralai/mistral-7b-instruct:free",
 ];
 
 // FCC (proxy local) só é usado se FCC_BASE_URL for um endereço público fixo; ngrok/localhost são ignorados.
@@ -23,10 +27,33 @@ const FCC_BASE_URL = /ngrok|localhost|127\.0\.0\.1/i.test(FCC_RAW_URL) ? "" : FC
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-3-5-sonnet-20241022";
 
-// NVIDIA NIM API direto (sem ngrok)
+// NVIDIA NIM API direto (sem ngrok) - Nemotron grátis
 const NVIDIA_NIM_API_KEY = Deno.env.get("NVIDIA_NIM_API_KEY") || "";
 const NVIDIA_NIM_BASE = "https://integrate.api.nvidia.com/v1";
 const NEMOTRON_MODEL = "nvidia/nemotron-3-super-120b-a12b";
+
+// Groq API direto - modelos gratuitos rápidos
+const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") || "";
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+const GROQ_FREE_MODELS = [
+  "llama-3.1-70b-versatile",
+  "llama-3.1-8b-instant",
+  "mixtral-8x7b-32768",
+  "gemma2-9b-it",
+];
+
+// Google Gemini API direto
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const GEMINI_FREE_MODELS = [
+  "gemini-1.5-flash",
+  "gemini-1.5-pro",
+];
+
+// Meta AI API direto
+const META_API_KEY = Deno.env.get("META_API_KEY") || "";
+const META_BASE = "https://api.meta.ai/v1";
+const META_MODEL = "meta-llama-3.1-405b-instruct";
 
 // Maps frontend model IDs to Emergent candidate model names (tries each in order)
 const MODEL_CANDIDATES: Record<string, string[]> = {
@@ -336,6 +363,176 @@ async function tryNemotronDirect(messages: any[], system?: string): Promise<Resp
   });
 }
 
+// OpenRouter direto — modelos gratuitos
+async function tryOpenRouterDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
+  if (!OPENROUTER_KEY) return null;
+  const apiMessages = convertMessagesForProvider([
+    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...messages,
+  ], "openai");
+  const modelsToTry = model ? [model, ...OPENROUTER_FREE_MODELS.filter(m => m !== model)] : OPENROUTER_FREE_MODELS;
+  for (const candidate of modelsToTry) {
+    try {
+      const resp = await fetch(OPENROUTER_BASE, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${OPENROUTER_KEY}`,
+          "HTTP-Referer": "https://deusfiel.onrender.com",
+          "X-Title": "Kenia Garcia Advocacia",
+        },
+        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 8192, stream: true }),
+      });
+      if (resp.ok && resp.body) {
+        console.log(`[multi-model-chat] OpenRouter direto OK com ${candidate}`);
+        return new Response(resp.body, {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
+        });
+      }
+      const text = await resp.text().catch(() => "");
+      console.warn(`OpenRouter ${candidate} falhou: ${resp.status} ${text.slice(0, 200)}`);
+    } catch (e) {
+      console.warn(`OpenRouter ${candidate} erro:`, (e as Error)?.message);
+    }
+  }
+  return null;
+}
+
+// Groq direto — modelos gratuitos rápidos
+async function tryGroqDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
+  if (!GROQ_API_KEY) return null;
+  const apiMessages = convertMessagesForProvider([
+    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...messages,
+  ], "openai");
+  const modelsToTry = model ? [model, ...GROQ_FREE_MODELS.filter(m => m !== model)] : GROQ_FREE_MODELS;
+  for (const candidate of modelsToTry) {
+    try {
+      const resp = await fetch(`${GROQ_BASE}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${GROQ_API_KEY}`,
+        },
+        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 8192, stream: true, temperature: 0.7 }),
+      });
+      if (resp.ok && resp.body) {
+        console.log(`[multi-model-chat] Groq direto OK com ${candidate}`);
+        return new Response(resp.body, {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
+        });
+      }
+      const text = await resp.text().catch(() => "");
+      console.warn(`Groq ${candidate} falhou: ${resp.status} ${text.slice(0, 200)}`);
+    } catch (e) {
+      console.warn(`Groq ${candidate} erro:`, (e as Error)?.message);
+    }
+  }
+  return null;
+}
+
+// Google Gemini direto
+async function tryGeminiDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
+  if (!GEMINI_API_KEY) return null;
+  // Converte para formato Gemini
+  const geminiMessages = messages.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: String(m.content ?? "") }],
+  }));
+  const systemInstruction = system ? { parts: [{ text: String(system) }] } : undefined;
+  const modelsToTry = model ? [model, ...GEMINI_FREE_MODELS.filter(m => m !== model)] : GEMINI_FREE_MODELS;
+  for (const candidate of modelsToTry) {
+    try {
+      const url = `${GEMINI_BASE}/models/${candidate}:streamGenerateContent?key=${GEMINI_API_KEY}`;
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: geminiMessages,
+          system_instruction: systemInstruction,
+          generationConfig: { maxOutputTokens: 8192, temperature: 0.7 },
+        }),
+      });
+      if (resp.ok && resp.body) {
+        console.log(`[multi-model-chat] Gemini direto OK com ${candidate}`);
+        // Converte stream Gemini para OpenAI SSE
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        const sseChunks: string[] = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const data = JSON.parse(line);
+              const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (text) {
+                sseChunks.push(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+              }
+            } catch {}
+          }
+        }
+        if (sseChunks.length > 0) {
+          const stream = new ReadableStream({
+            start(controller) {
+              for (const chunk of sseChunks) controller.enqueue(new TextEncoder().encode(chunk));
+              controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
+          });
+        }
+      }
+      const text = await resp.text().catch(() => "");
+      console.warn(`Gemini ${candidate} falhou: ${resp.status} ${text.slice(0, 200)}`);
+    } catch (e) {
+      console.warn(`Gemini ${candidate} erro:`, (e as Error)?.message);
+    }
+  }
+  return null;
+}
+
+// Meta AI direto
+async function tryMetaDirect(messages: any[], system?: string): Promise<Response | null> {
+  if (!META_API_KEY) return null;
+  const apiMessages = convertMessagesForProvider([
+    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...messages,
+  ], "openai");
+  try {
+    const resp = await fetch(`${META_BASE}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${META_API_KEY}`,
+      },
+      body: JSON.stringify({ model: META_MODEL, messages: apiMessages, max_tokens: 8192, stream: true, temperature: 0.7 }),
+    });
+    if (resp.ok && resp.body) {
+      console.log(`[multi-model-chat] Meta AI direto OK`);
+      return new Response(resp.body, {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
+      });
+    }
+    const text = await resp.text().catch(() => "");
+    console.warn(`Meta AI falhou: ${resp.status} ${text.slice(0, 200)}`);
+  } catch (e) {
+    console.warn(`Meta AI erro:`, (e as Error)?.message);
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
@@ -346,82 +543,111 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Rota dedicada: OpenCode Zen (big-pickle, gratuito) - APENAS para modelo "zen"/"big-pickle"
+    // ===== ROTAS DIRETAS — Provedores cloud gratuitos (sem Emergent) =====
+
+    // OpenCode Zen (big-pickle, gratuito)
     if (model === "big-pickle" || model === "zen") {
       console.log("Rota direta: OpenCode Zen");
       try {
         const zenResp = await tryZen(messages, system, "big-pickle");
         if (zenResp) return zenResp;
-        console.warn("Zen falhou, tentando Emergent...");
-      } catch (e) {
-        console.warn("Zen erro:", (e as Error)?.message);
-      }
+      } catch (e) { console.warn("Zen erro:", (e as Error)?.message); }
     }
 
-    // Rota dedicada: Nemotron via NVIDIA NIM direto (sem ngrok)
-    if (model === "nemotron") {
+    // Nemotron via NVIDIA NIM direto (sem ngrok)
+    if (model === "nemotron" || model === "nvidia/nemotron-3-super-120b-a12b") {
       console.log("Rota direta: Nemotron via NVIDIA NIM");
       try {
         const nemotronResp = await tryNemotronDirect(messages, system);
         if (nemotronResp.ok) return nemotronResp;
-        const errBody = await nemotronResp.text().catch(() => "");
-        console.warn("Nemotron NIM falhou, tentando Claude FCC como fallback...");
-        try {
-          const claudeResp = await tryClaudeFCC(messages, system);
-          if (claudeResp.ok) return claudeResp;
-        } catch {}
-        const sseErr = `data: ${JSON.stringify({ error: `Nemotron ${nemotronResp.status}: ${errBody.slice(0, 200)}` })}\n\ndata: [DONE]\n\n`;
-        return new Response(sseErr, {
-          status: nemotronResp.status === 200 ? 500 : nemotronResp.status,
-          headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
-        });
-      } catch (e) {
-        const msg = String((e as Error)?.message || e);
-        const sseErr = `data: ${JSON.stringify({ error: `Nemotron falhou: ${msg}` })}\n\ndata: [DONE]\n\n`;
-        return new Response(sseErr, {
-          status: 502,
-          headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
-        });
-      }
+      } catch (e) { console.warn("Nemotron NIM erro:", (e as Error)?.message); }
     }
 
-    // Rota dedicada: Claude FCC via ngrok
+    // Groq direto — modelos gratuitos rápidos
+    if (model === "groq" || model.startsWith("groq/") || GROQ_FREE_MODELS.includes(model)) {
+      console.log("Rota direta: Groq");
+      try {
+        const groqResp = await tryGroqDirect(messages, system, model);
+        if (groqResp) return groqResp;
+      } catch (e) { console.warn("Groq erro:", (e as Error)?.message); }
+    }
+
+    // Google Gemini direto
+    if (model === "gemini" || model.startsWith("google/gemini") || GEMINI_FREE_MODELS.includes(model)) {
+      console.log("Rota direta: Google Gemini");
+      try {
+        const geminiResp = await tryGeminiDirect(messages, system, model);
+        if (geminiResp) return geminiResp;
+      } catch (e) { console.warn("Gemini erro:", (e as Error)?.message); }
+    }
+
+    // Meta AI direto
+    if (model === "meta" || model === "meta-llama-3.1-405b-instruct") {
+      console.log("Rota direta: Meta AI");
+      try {
+        const metaResp = await tryMetaDirect(messages, system);
+        if (metaResp) return metaResp;
+      } catch (e) { console.warn("Meta AI erro:", (e as Error)?.message); }
+    }
+
+    // OpenRouter direto — modelos gratuitos
+    if (model === "openrouter" || model.startsWith("openrouter/") || OPENROUTER_FREE_MODELS.some(m => model.includes(m.split("/")[1]))) {
+      console.log("Rota direta: OpenRouter");
+      try {
+        const orResp = await tryOpenRouterDirect(messages, system, model);
+        if (orResp) return orResp;
+      } catch (e) { console.warn("OpenRouter direto erro:", (e as Error)?.message); }
+    }
+
+    // Claude FCC via ngrok
     if (model === "claude-fcc") {
       console.log("Rota direta: Claude FCC");
       try {
         const claudeResp = await tryClaudeFCC(messages, system);
         if (claudeResp.ok) return claudeResp;
-      } catch (e) {
-        console.warn("Claude FCC erro:", (e as Error)?.message);
-      }
-      const sseErr = `data: ${JSON.stringify({ error: "Claude FCC indisponível" })}\n\ndata: [DONE]\n\n`;
-      return new Response(sseErr, {
-        status: 503,
-        headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
-      });
+      } catch (e) { console.warn("Claude FCC erro:", (e as Error)?.message); }
     }
 
-    // Demais modelos (gpt, gemini, claude-sonnet) → Emergent PRIMEIRO com candidatos específicos
-    const emergentKey = Deno.env.get("EMERGENT_API_KEY") || Deno.env.get("EMERGENT_LLM_KEY") || "";
-
-    const candidates = emergentKey
-      ? (MODEL_CANDIDATES[model] || [...(model ? [model] : []), ...FALLBACK_CANDIDATES])
-      : [];
-
-    const payload = {
-      stream: true,
-      messages: [
-        ...(system ? [{ role: "system", content: String(system) }] : []),
-        ...messages.map((m: any) => ({ role: m.role, content: String(m.content ?? "") })),
-      ],
+    // ===== FALLBACKS — Tentar provedores diretos disponíveis antes do Emergent =====
+    const tryDirectFallbacks = async () => {
+      // OpenRouter (gratuito)
+      if (OPENROUTER_KEY) {
+        const orResp = await tryOpenRouterDirect(messages, system);
+        if (orResp) return orResp;
+      }
+      // Groq (gratuito, rápido)
+      if (GROQ_API_KEY) {
+        const groqResp = await tryGroqDirect(messages, system);
+        if (groqResp) return groqResp;
+      }
+      // Gemini (gratuito)
+      if (GEMINI_API_KEY) {
+        const geminiResp = await tryGeminiDirect(messages, system);
+        if (geminiResp) return geminiResp;
+      }
+      // Meta AI
+      if (META_API_KEY) {
+        const metaResp = await tryMetaDirect(messages, system);
+        if (metaResp) return metaResp;
+      }
+      // Nemotron NIM
+      if (NVIDIA_NIM_API_KEY) {
+        const nemoResp = await tryNemotronDirect(messages, system);
+        if (nemoResp.ok) return nemoResp;
+      }
+      // Claude FCC
+      const claudeResp = await tryClaudeFCC(messages, system);
+      if (claudeResp.ok) return claudeResp;
+      return null;
     };
 
-    let lastError = "";
-    let lastStatus = 0;
+    const directFallback = await tryDirectFallbacks();
+    if (directFallback) return directFallback;
 
-    // 1) Emergent — PRIMEIRO para modelos gateway (gpt, gemini, claude-sonnet)
-    if (candidates.length > 0) {
-      console.log(`[multi-model-chat] Tentando Emergent para ${model} com candidatos:`, candidates);
+    // ===== EMERGENT — Último recurso (só se tiver créditos válidos para API externa) =====
+    const emergentKey = Deno.env.get("EMERGENT_API_KEY") || Deno.env.get("EMERGENT_LLM_KEY") || "";
+    if (emergentKey) {
+      const candidates = MODEL_CANDIDATES[model] || [...(model ? [model] : []), ...FALLBACK_CANDIDATES];
       for (const candidate of candidates) {
         const emergentPayload = {
           stream: true,
@@ -431,54 +657,25 @@ Deno.serve(async (req) => {
           ], "openai"),
         };
         const upstream = await tryEmergent(emergentKey, candidate, emergentPayload);
-
-        if (!upstream.ok || !upstream.body) {
-          const text = await upstream.text().catch(() => "");
-          lastStatus = upstream.status;
-          lastError = text || `HTTP ${upstream.status}`;
-          if (upstream.status === 400 || upstream.status === 404) {
-            console.warn(`Emergent rejeitou modelo ${candidate}, tentando próximo...`);
-            continue;
-          }
-          // 401/402/429 = chave invalida ou credito esgotado → cai para OpenRouter
-          console.warn(`Emergent falhou (${upstream.status}), tentando OpenRouter...`);
-          break;
+        if (upstream.ok && upstream.body) {
+          console.log(`[multi-model-chat] Emergent OK com ${candidate}`);
+          return new Response(upstream.body, {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
+          });
         }
-
-        // Success
-        console.log(`[multi-model-chat] Emergent OK com ${candidate}`);
-        return new Response(upstream.body, {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
-        });
+        const text = await upstream.text().catch(() => "");
+        if (upstream.status === 403 && text.includes("UK_EXTERNAL_ACCESS_NOT_ELIGIBLE")) {
+          console.warn("Emergent bloqueado: Universal Key precisa $5+ lifetime spend. Pulando...");
+          break; // Não adianta tentar outros modelos
+        }
+        if (upstream.status === 400 || upstream.status === 404) continue;
       }
     }
-
-    // 2) OpenRouter — fallback automatico quando Emergent acabar
-    if (OPENROUTER_KEY) {
-      const orResp = await tryOpenRouter(messages, system);
-      if (orResp && orResp.ok && orResp.body) {
-        console.log("[multi-model-chat] OpenRouter fallback OK");
-        return new Response(orResp.body, {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
-        });
-      }
-      console.warn("OpenRouter falhou, tentando Claude FCC...");
-    }
-
-    // 3) Claude FCC — ultimo recurso
-    try {
-      const claudeResp = await tryClaudeFCC(messages, system);
-      if (claudeResp.ok) return claudeResp;
-    } catch {}
 
     // Todos falharam
-    let msg = lastError || "Emergent, OpenRouter e Claude FCC falharam.";
-    if (lastStatus === 401 || lastStatus === 402) msg = "Credito Emergent esgotado e fallbacks indisponiveis.";
-    if (lastStatus === 429) msg = "Limite de requisicoes excedido em todos os provedores.";
-    return new Response(JSON.stringify({ error: msg }), {
-      status: lastStatus || 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    return new Response(JSON.stringify({ error: "Todos os provedores falharam. Configure pelo menos uma chave: OPENROUTER_API_KEY, GROQ_API_KEY, GEMINI_API_KEY, NVIDIA_NIM_API_KEY, META_API_KEY ou FCC." }), {
+      status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
     return new Response(JSON.stringify({ error: String((e as Error)?.message || e) }), {

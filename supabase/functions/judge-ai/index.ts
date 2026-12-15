@@ -1,7 +1,7 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getEvolvedPrompt } from "../_shared/prompts.ts";
-import { chatCompletion, chatEmergent } from "../_shared/llm.ts";
+import { chatCompletion } from "../_shared/llm.ts";
 import { JUDGE_BASE_PROMPT, AREA_PROMPTS } from "../_shared/judge_prompt.ts";
 
 // Rough token estimation (PT-BR ~ 1.3 tokens per word, 4 chars per token)
@@ -44,12 +44,196 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ZEN_BASE = "https://opencode.ai/zen/v1/chat/completions";
 const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "";
 
-// FCC config (mesmo do chat-ai)
+// FCC config
 const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || "";
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
 
-// Tenta FCC diretamente (como chat-ai)
+// Cloud providers configuration
+const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") || "";
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
+const META_API_KEY = Deno.env.get("META_API_KEY") || Deno.env.get("MODEL_API_KEY") || "";
+const NVIDIA_NIM_API_KEY = Deno.env.get("NVIDIA_NIM_API_KEY") || "";
+
+// Direct cloud provider functions
+async function tryGroq(systemMsg: string, userMsg: string, model: string): Promise<{ ok: boolean; text: string; provider: string; model: string } | { ok: false; error: string }> {
+  if (!GROQ_API_KEY) return { ok: false, error: "GROQ_API_KEY não configurada" };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${GROQ_API_KEY}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: systemMsg },
+          { role: "user", content: userMsg },
+        ],
+        max_tokens: 16000,
+        temperature: 0.3,
+        stream: false,
+      }),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`Groq ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw);
+    const content = data?.choices?.[0]?.message?.content || "";
+    if (!content) throw new Error("Groq retornou resposta vazia");
+    return { ok: true, text: content, provider: "groq", model };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message || e) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function tryGemini(systemMsg: string, userMsg: string, model: string): Promise<{ ok: boolean; text: string; provider: string; model: string } | { ok: false; error: string }> {
+  if (!GEMINI_API_KEY) return { ok: false, error: "GEMINI_API_KEY não configurada" };
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+  const body: any = {
+    contents: [{ role: "user", parts: [{ text: userMsg }] }],
+    systemInstruction: { parts: [{ text: systemMsg }] },
+    generationConfig: { maxOutputTokens: 16000, temperature: 0.3 },
+  };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`Gemini ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw);
+    const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text || "").join("") || "";
+    if (!text) throw new Error("Gemini retornou resposta vazia");
+    return { ok: true, text, provider: "gemini", model };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message || e) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function tryOpenRouter(systemMsg: string, userMsg: string, model: string): Promise<{ ok: boolean; text: string; provider: string; model: string } | { ok: false; error: string }> {
+  if (!OPENROUTER_API_KEY) return { ok: false, error: "OPENROUTER_API_KEY não configurada" };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
+        "HTTP-Referer": "https://deusfiel.onrender.com",
+        "X-Title": "Deus Fiel - Judge AI",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: systemMsg },
+          { role: "user", content: userMsg },
+        ],
+        max_tokens: 16000,
+        temperature: 0.3,
+        stream: false,
+      }),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`OpenRouter ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw);
+    const content = data?.choices?.[0]?.message?.content || "";
+    if (!content) throw new Error("OpenRouter retornou resposta vazia");
+    return { ok: true, text: content, provider: "openrouter", model };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message || e) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function tryMetaAI(systemMsg: string, userMsg: string, model: string): Promise<{ ok: boolean; text: string; provider: string; model: string } | { ok: false; error: string }> {
+  if (!META_API_KEY) return { ok: false, error: "META_API_KEY não configurada" };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const resp = await fetch("https://api.meta.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${META_API_KEY}`,
+        "ngrok-skip-browser-warning": "true",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model || "meta-llama-3.1-405b-instruct",
+        messages: [
+          { role: "system", content: systemMsg },
+          { role: "user", content: userMsg },
+        ],
+        max_tokens: 16000,
+        temperature: 0.3,
+        stream: false,
+      }),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`Meta AI ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw);
+    const content = data?.choices?.[0]?.message?.content || "";
+    if (!content) throw new Error("Meta AI retornou resposta vazia");
+    return { ok: true, text: content, provider: "meta", model: model || "meta-llama-3.1-405b-instruct" };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message || e) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function tryNVIDIANIM(systemMsg: string, userMsg: string, model: string): Promise<{ ok: boolean; text: string; provider: string; model: string } | { ok: false; error: string }> {
+  if (!NVIDIA_NIM_API_KEY) return { ok: false, error: "NVIDIA_NIM_API_KEY não configurada" };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  try {
+    const resp = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${NVIDIA_NIM_API_KEY}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model || "nvidia/nemotron-3-ultra",
+        messages: [
+          { role: "system", content: systemMsg },
+          { role: "user", content: userMsg },
+        ],
+        max_tokens: 16000,
+        temperature: 0.3,
+        stream: false,
+      }),
+    });
+    const raw = await resp.text();
+    if (!resp.ok) throw new Error(`NVIDIA NIM ${resp.status}: ${raw.slice(0, 300)}`);
+    const data = JSON.parse(raw);
+    const content = data?.choices?.[0]?.message?.content || "";
+    if (!content) throw new Error("NVIDIA NIM retornou resposta vazia");
+    return { ok: true, text: content, provider: "nvidia", model: model || "nvidia/nemotron-3-ultra" };
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message || e) };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function tryClaudeFCC(systemMsg: string, userMsg: string): Promise<string> {
   if (!FCC_BASE_URL) throw new Error("FCC_BASE_URL não configurada");
   const controller = new AbortController();
@@ -85,14 +269,13 @@ async function tryClaudeFCC(systemMsg: string, userMsg: string): Promise<string>
   }
 }
 
-// Tenta Emergent como provedor PRIMÁRIO
 async function tryEmergentFirst(systemMsg: string, userMsg: string, model: string) {
   const emergentKey = Deno.env.get("EMERGENT_API_KEY");
   if (!emergentKey) {
     console.warn("[judge-ai] EMERGENT_API_KEY não configurada, pulando para fallback");
     return { ok: false as const, error: "EMERGENT_API_KEY ausente" };
   }
-  const result = await chatEmergent({
+  const result = await chatCompletion({
     messages: [
       { role: "system", content: systemMsg },
       { role: "user", content: userMsg },
@@ -101,7 +284,7 @@ async function tryEmergentFirst(systemMsg: string, userMsg: string, model: strin
     temperature: 0.3,
     maxTokens: 16000,
     timeoutMs: 300000,
-    allowEmergent: true,
+    preferProvider: "emergent",
   });
   if (result.ok) {
     console.log("[judge-ai] Emergent (primário) OK, provider:", result.provider, "model:", result.model);
@@ -324,7 +507,6 @@ async function pipeFCCStream(
 }
 
 // Streama a resposta diretamente do FCC, com retry em 429 e timeout só no 1º chunk.
-// max_tokens alto permite sentenças completas (16000 = padrão para sentenças longas).
 async function tryStreamFCC(
   systemMsg: string,
   userMsg: string,
@@ -483,7 +665,6 @@ Deno.serve(async (req) => {
     const MAX_INPUT_TOKENS = 100000;
     finalMessages = truncateMessages(finalMessages, MAX_INPUT_TOKENS);
 
-    // Multi-step: first identify themes, then full analysis
     const isZen = model === "big-pickle" || model === "zen";
     const systemMsg = systemPrompt;
     const userMsg = finalMessages.map((m) => m.content).join("\n\n");
@@ -494,20 +675,106 @@ Deno.serve(async (req) => {
           const isCasePath = !!(body.case && !messages.length);
           let streamed = false;
 
-          // Verificar se FCC está configurado
-          const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL") || "";
+          // Verificar provedores disponíveis
           const hasFCC = !!FCC_BASE_URL;
-          const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "";
           const hasZen = !!ZEN_KEY;
+          const hasGroq = !!GROQ_API_KEY;
+          const hasGemini = !!GEMINI_API_KEY;
+          const hasOpenRouter = !!OPENROUTER_API_KEY;
+          const hasMeta = !!META_API_KEY;
+          const hasNVIDIA = !!NVIDIA_NIM_API_KEY;
 
           if (isCasePath) {
-            // Sentença completa: Zen streaming primeiro (rápido + completo), depois fallback não-streaming
-            console.log("[judge-ai] Caso completo: Zen streaming primário");
-            if (hasZen) {
-              streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
-            } else {
-              console.warn("[judge-ai] ZEN_API_KEY não configurada, pulando Zen streaming");
+            // Sentença completa: Tenta cloud providers primeiro (funcionam com PC desligado)
+            console.log("[judge-ai] Caso completo: tentando cloud providers (Groq, Gemini, OpenRouter, Meta, NVIDIA)...");
+
+            // 1. Groq (rápido, gratuito)
+            if (!streamed && hasGroq) {
+              console.log("[judge-ai] Tentando Groq (cloud)...");
+              const result = await tryGroq(systemMsg, userMsg, "llama-3.3-70b-versatile");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Groq OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Groq falhou:", result.error);
+              }
             }
+
+            // 2. Gemini (gratuito, bom)
+            if (!streamed && hasGemini) {
+              console.log("[judge-ai] Tentando Gemini (cloud)...");
+              const result = await tryGemini(systemMsg, userMsg, "gemini-2.5-flash");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Gemini OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Gemini falhou:", result.error);
+              }
+            }
+
+            // 3. OpenRouter (Hermes grátis)
+            if (!streamed && hasOpenRouter) {
+              console.log("[judge-ai] Tentando OpenRouter (cloud)...");
+              const result = await tryOpenRouter(systemMsg, userMsg, "nousresearch/hermes-4-70b");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] OpenRouter OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] OpenRouter falhou:", result.error);
+              }
+            }
+
+            // 4. Meta AI
+            if (!streamed && hasMeta) {
+              console.log("[judge-ai] Tentando Meta AI (cloud)...");
+              const result = await tryMetaAI(systemMsg, userMsg, "meta-llama-3.1-405b-instruct");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Meta AI OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Meta AI falhou:", result.error);
+              }
+            }
+
+            // 5. NVIDIA NIM
+            if (!streamed && hasNVIDIA) {
+              console.log("[judge-ai] Tentando NVIDIA NIM (cloud)...");
+              const result = await tryNVIDIANIM(systemMsg, userMsg, "nvidia/nemotron-3-ultra");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] NVIDIA NIM OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] NVIDIA NIM falhou:", result.error);
+              }
+            }
+
+            // 6. Zen streaming (fallback)
+            if (!streamed && hasZen) {
+              console.warn("[judge-ai] Cloud providers falharam, tentando Zen streaming...");
+              streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
+            }
+
+            // 7. FCC streaming (fallback)
             if (!streamed && hasFCC) {
               console.warn("[judge-ai] Zen streaming falhou, tentando FCC...");
               streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 45000, maxTokens: 16000 })) === "ok";
@@ -515,19 +782,98 @@ Deno.serve(async (req) => {
               console.warn("[judge-ai] FCC_BASE_URL não configurada, pulando FCC streaming");
             }
           } else {
-            // Chat: Tentar Zen streaming primeiro (se disponível), depois FCC streaming
-            // O fallback não-streaming via chatCompletion já inclui Emergent, Ollama, Lovable, Gemini
-            console.log("[judge-ai] Chat: tentando streaming (Zen/FCC) depois fallback chain");
+            // Chat: Tentar cloud providers primeiro (funcionam com PC desligado)
+            console.log("[judge-ai] Chat: tentando cloud providers (Groq, Gemini, OpenRouter, Meta, NVIDIA)...");
 
-            // 1. Tentar Zen streaming se disponível
-            if (hasZen) {
+            // 1. Groq (rápido, gratuito)
+            if (!streamed && hasGroq) {
+              console.log("[judge-ai] Tentando Groq (cloud)...");
+              const result = await tryGroq(systemMsg, userMsg, "llama-3.3-70b-versatile");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Groq OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Groq falhou:", result.error);
+              }
+            }
+
+            // 2. Gemini (gratuito)
+            if (!streamed && hasGemini) {
+              console.log("[judge-ai] Tentando Gemini (cloud)...");
+              const result = await tryGemini(systemMsg, userMsg, "gemini-2.5-flash");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Gemini OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Gemini falhou:", result.error);
+              }
+            }
+
+            // 3. OpenRouter
+            if (!streamed && hasOpenRouter) {
+              console.log("[judge-ai] Tentando OpenRouter (cloud)...");
+              const result = await tryOpenRouter(systemMsg, userMsg, "nousresearch/hermes-4-70b");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] OpenRouter OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] OpenRouter falhou:", result.error);
+              }
+            }
+
+            // 4. Meta AI
+            if (!streamed && hasMeta) {
+              console.log("[judge-ai] Tentando Meta AI (cloud)...");
+              const result = await tryMetaAI(systemMsg, userMsg, "meta-llama-3.1-405b-instruct");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] Meta AI OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] Meta AI falhou:", result.error);
+              }
+            }
+
+            // 5. NVIDIA NIM
+            if (!streamed && hasNVIDIA) {
+              console.log("[judge-ai] Tentando NVIDIA NIM (cloud)...");
+              const result = await tryNVIDIANIM(systemMsg, userMsg, "nvidia/nemotron-3-ultra");
+              if (result.ok) {
+                streamed = true;
+                console.log("[judge-ai] NVIDIA NIM OK");
+                for (let i = 0; i < result.text.length; i += 50) {
+                  controller.enqueue(sseChunk(result.text.slice(i, i + 50)));
+                }
+                controller.enqueue(sseDone());
+              } else {
+                console.warn("[judge-ai] NVIDIA NIM falhou:", result.error);
+              }
+            }
+
+            // 6. Zen streaming
+            if (!streamed && hasZen) {
               console.log("[judge-ai] Tentando Zen streaming...");
               streamed = (await tryStreamZen(systemMsg, userMsg, controller)) === "ok";
-            } else {
+            } else if (!streamed && !hasZen) {
               console.warn("[judge-ai] ZEN_API_KEY não configurada, pulando Zen streaming");
             }
 
-            // 2. Tentar FCC streaming se disponível
+            // 7. FCC streaming
             if (!streamed && hasFCC) {
               console.warn("[judge-ai] Zen streaming falhou/indisponível, tentando FCC...");
               streamed = (await tryStreamFCC(systemMsg, userMsg, controller, { firstChunkMs: 45000, maxTokens: 16000 })) === "ok";
@@ -542,10 +888,9 @@ Deno.serve(async (req) => {
             return;
           }
 
-          console.warn("[judge-ai] Streaming indisponível, usando fallback chain completo (chatCompletion)...");
+          console.warn("[judge-ai] Todos provedores cloud/streaming falharam, usando fallback chain completo (chatCompletion)...");
 
           // Fallback chain completo via chatCompletion (FCC → Emergent → Ollama → Lovable → Gemini)
-          // O chatCompletion já tem a lógica de fallback correta
           let cloudReply = "";
           let usedProvider = "";
           let lastError = "desconhecido";

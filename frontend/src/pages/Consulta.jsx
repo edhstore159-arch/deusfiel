@@ -13,7 +13,7 @@ import {
   CheckCircle2, AlertCircle, Clock, Info, MessageCircle,
 } from "lucide-react";
 
-const BACKEND = process.env.REACT_APP_BACKEND_URL;
+const BACKEND = process.env.REACT_APP_BACKEND_URL || "https://fcc-deusfiel.fly.dev";
 
 export default function Consulta() {
   const [phone, setPhone] = useState("");

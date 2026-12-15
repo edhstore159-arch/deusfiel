@@ -38,7 +38,7 @@ export default function WhatsAppSettings() {
   const [baileysQr, setBaileysQr] = useState(null);
   const [baileysLoggingOut, setBaileysLoggingOut] = useState(false);
 
-  const backendUrl = process.env.REACT_APP_BACKEND_URL;
+  const backendUrl = process.env.REACT_APP_BACKEND_URL || "https://fcc-deusfiel.fly.dev";
   const webhookBase = `${backendUrl}/api/whatsapp/webhook`;
 
   useEffect(() => { load(); runDiagnostics(); }, []);

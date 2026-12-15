@@ -8,3 +8,12 @@ verify_jwt = false
 
 [functions.fetch-site]
 verify_jwt = false
+
+[functions.multi-model-chat]
+verify_jwt = true
+
+[functions.judge-ai]
+verify_jwt = true
+
+[functions.chat-ai]
+verify_jwt = true

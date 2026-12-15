@@ -45,6 +45,21 @@ function isNetworkError(err) {
   );
 }
 
+function isAuthError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const code = String(err?.code || err?.name || "").toLowerCase();
+  return (
+    msg.includes("oauth_invalid_state") ||
+    msg.includes("invalid state") ||
+    msg.includes("session_not_found") ||
+    msg.includes("session from session_id") ||
+    msg.includes("jwt") ||
+    code.includes("session_not_found") ||
+    err?.status === 401 ||
+    err?.status === 403
+  );
+}
+
 const SUPABASE_TIMEOUT_MS = 6000;
 
 function withTimeout(promise, ms) {
@@ -79,16 +94,7 @@ export function AuthProvider({ children }) {
     // (session_not_found), limpa tokens locais e força novo login.
     supabase.auth.getUser().then(async ({ data, error }) => {
       if (error) {
-        const msg = String(error.message || "").toLowerCase();
-        const code = String(error.code || error.name || "").toLowerCase();
-        if (
-          msg.includes("session_not_found") ||
-          msg.includes("session from session_id") ||
-          msg.includes("jwt") ||
-          code.includes("session_not_found") ||
-          error.status === 401 ||
-          error.status === 403
-        ) {
+        if (isAuthError(error)) {
           try { await supabase.auth.signOut(); } catch {}
           try {
             Object.keys(localStorage)
@@ -120,6 +126,15 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return built;
     } catch (supabaseErr) {
+      // Se erro de autenticação (inclui oauth_invalid_state), limpar e tentar fallback
+      if (isAuthError(supabaseErr)) {
+        try { await supabase.auth.signOut(); } catch {}
+        try {
+          Object.keys(localStorage)
+            .filter((k) => k.startsWith("sb-") && k.endsWith("-auth-token"))
+            .forEach((k) => localStorage.removeItem(k));
+        } catch {}
+      }
       // 2) Fallback backend MongoDB (/auth/login)
       try {
         const { data } = await api.post("/auth/login", { email, password });
@@ -177,6 +192,15 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return built;
     } catch (supabaseErr) {
+      // Se erro de autenticação (inclui oauth_invalid_state), limpar e tentar fallback
+      if (isAuthError(supabaseErr)) {
+        try { await supabase.auth.signOut(); } catch {}
+        try {
+          Object.keys(localStorage)
+            .filter((k) => k.startsWith("sb-") && k.endsWith("-auth-token"))
+            .forEach((k) => localStorage.removeItem(k));
+        } catch {}
+      }
       // 2) Fallback backend MongoDB (/auth/register)
       try {
         const { data } = await api.post("/auth/register", { email, password, name, oab });

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 // Backend API - usa Edge Function (Supabase) que roda 100% na nuvem
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "https://backend-gygy.onrender.com";
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "https://fcc-deusfiel.fly.dev";
 const CHAT_AI_URL = `${BACKEND_URL}/api/chat/message`;
 
 /**

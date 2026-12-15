@@ -4,25 +4,92 @@ import { Input } from "@/kenia/components/ui/input";
 import { ScrollArea } from "@/kenia/components/ui/scroll-area";
 import { Label } from "@/kenia/components/ui/label";
 import { toast } from "sonner";
-import { Send, Loader2, Bot, Trash2, Server, Sparkles, Brain, Zap } from "lucide-react";
+import { Send, Loader2, Bot, Trash2, Server, Sparkles, Brain, Zap, Cloud, Cpu } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 
-// Modelos oferecidos: Meta AI, Nemotron, Claude FCC, gateway (Gemini/GPT/Claude), Ollama local e OpenCode Zen.
+// Modelos oferecidos: Provedores cloud gratuitos (funcionam com PC desligado) + locais
 const MODELS = [
+  // --- GRATUITOS CLOUD (funcionam 24/7 sem seu PC) ---
+  {
+    id: "groq/llama-3.1-70b-versatile",
+    label: "GROQ-70B",
+    provider: "groq",
+    model: "llama-3.1-70b-versatile",
+    icon: Zap,
+    color: "from-green-500 to-emerald-600",
+    cloud: true,
+  },
+  {
+    id: "groq/llama-3.1-8b-instant",
+    label: "GROQ-8B",
+    provider: "groq",
+    model: "llama-3.1-8b-instant",
+    icon: Zap,
+    color: "from-emerald-500 to-teal-600",
+    cloud: true,
+  },
+  {
+    id: "groq/mixtral-8x7b",
+    label: "GROQ-MIX",
+    provider: "groq",
+    model: "mixtral-8x7b-32768",
+    icon: Zap,
+    color: "from-teal-500 to-cyan-600",
+    cloud: true,
+  },
+  {
+    id: "google/gemini-1.5-flash",
+    label: "GEM-FLASH",
+    provider: "gemini",
+    model: "gemini-1.5-flash",
+    icon: Sparkles,
+    color: "from-blue-500 to-cyan-500",
+    cloud: true,
+  },
+  {
+    id: "google/gemini-1.5-pro",
+    label: "GEM-PRO",
+    provider: "gemini",
+    model: "gemini-1.5-pro",
+    icon: Sparkles,
+    color: "from-indigo-500 to-purple-600",
+    cloud: true,
+  },
+  {
+    id: "openrouter/nousresearch/hermes-4-70b",
+    label: "OR-HERMES",
+    provider: "openrouter",
+    model: "nousresearch/hermes-4-70b",
+    icon: Brain,
+    color: "from-violet-500 to-purple-600",
+    cloud: true,
+  },
+  {
+    id: "openrouter/free",
+    label: "OR-FREE",
+    provider: "openrouter",
+    model: "openrouter/free",
+    icon: Brain,
+    color: "from-purple-500 to-fuchsia-600",
+    cloud: true,
+  },
   {
     id: "meta-llama-3.1-405b-instruct",
-    label: "META",
+    label: "META-405B",
     provider: "meta",
     model: "meta-llama-3.1-405b-instruct",
     icon: Brain,
     color: "from-blue-600 to-indigo-600",
+    cloud: true,
   },
   {
-    id: "nemotron",
-    label: "NEM",
+    id: "nvidia/nemotron-3-super-120b-a12b",
+    label: "NEMOTRON",
     provider: "nemotron",
-    model: "nemotron",
+    model: "nvidia/nemotron-3-super-120b-a12b",
     icon: Zap,
-    color: "from-green-500 to-emerald-600",
+    color: "from-green-500 to-lime-600",
+    cloud: true,
   },
   {
     id: "claude-fcc",
@@ -31,38 +98,17 @@ const MODELS = [
     model: "claude-fcc",
     icon: Bot,
     color: "from-yellow-500 to-orange-600",
+    cloud: true,
   },
-  {
-    id: "google/gemini-2.5-pro",
-    label: "GEM",
-    provider: "gateway",
-    model: "google/gemini-2.5-pro",
-    icon: Sparkles,
-    color: "from-blue-500 to-cyan-500",
-  },
-  {
-    id: "openai/gpt-5.5",
-    label: "GPT",
-    provider: "gateway",
-    model: "openai/gpt-5.5",
-    icon: Brain,
-    color: "from-emerald-500 to-teal-600",
-  },
-  {
-    id: "anthropic/claude-sonnet-4-20250514",
-    label: "CLD",
-    provider: "gateway",
-    model: "anthropic/claude-sonnet-4-20250514",
-    icon: Bot,
-    color: "from-orange-500 to-amber-600",
-  },
+  // --- LOCAIS (precisam do seu PC ligado) ---
   {
     id: "ollama:local",
-    label: "OLL",
+    label: "OLLAMA",
     provider: "ollama",
     model: "qwen2.5:3b-instruct",
     icon: Server,
     color: "from-purple-500 to-fuchsia-600",
+    cloud: false,
   },
   {
     id: "big-pickle",
@@ -71,6 +117,7 @@ const MODELS = [
     model: "big-pickle",
     icon: Zap,
     color: "from-cyan-500 to-blue-600",
+    cloud: true,
   },
   {
     id: "deepseek-v4-flash-free",
@@ -79,6 +126,7 @@ const MODELS = [
     model: "deepseek-v4-flash-free",
     icon: Zap,
     color: "from-violet-500 to-purple-600",
+    cloud: true,
   },
   {
     id: "nemotron-3-ultra-free",
@@ -87,6 +135,7 @@ const MODELS = [
     model: "nemotron-3-ultra-free",
     icon: Zap,
     color: "from-green-500 to-lime-600",
+    cloud: true,
   },
 ];
 
@@ -110,10 +159,14 @@ const DEFAULT_OLLAMA_URL = import.meta.env.VITE_OLLAMA_URL || "";
 const DEFAULT_OLLAMA_MODEL =
   import.meta.env.VITE_OLLAMA_MODEL || "qwen2.5:3b-instruct";
 
-const authHeaders = () => ({
-  "Content-Type": "application/json",
-  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-});
+const getAuthHeaders = async () => {
+  const { data } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token || SUPABASE_ANON_KEY;
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${accessToken}`,
+  };
+};
 
 const readJsonReply = (data) =>
   String(
@@ -259,7 +312,7 @@ export default function ChatMultiModelo() {
   const streamGateway = async (allMessages) => {
     const res = await fetch(CHAT_AI_FN, {
       method: "POST",
-      headers: authHeaders(),
+      headers: await getAuthHeaders(),
       body: JSON.stringify({
         message: allMessages[allMessages.length - 1]?.content || "",
         history: allMessages.slice(0, -1).filter((m) => m.role !== "system"),
@@ -292,7 +345,7 @@ export default function ChatMultiModelo() {
     try {
       const res = await fetch(MULTI_MODEL_FN, {
         method: "POST",
-        headers: authHeaders(),
+        headers: await getAuthHeaders(),
         body: JSON.stringify({
           messages: allMessages.filter((m) => m.role !== "system"),
           system,
@@ -439,11 +492,14 @@ export default function ChatMultiModelo() {
               key={m.id}
               variant={selected.id === m.id ? "default" : "outline"}
               size="sm"
-              className={`bg-gradient-to-r ${m.color} text-white border-0 hover:opacity-90 transition-all`}
+              className={`bg-gradient-to-r ${m.color} text-white border-0 hover:opacity-90 transition-all relative`}
               onClick={() => pickModel(m)}
+              title={m.cloud ? "☁️ Cloud (funciona com PC desligado)" : "💻 Local (precisa do PC ligado)"}
             >
               <m.icon className="w-4 h-4 mr-1" />
               {m.label}
+              {m.cloud && <Cloud className="w-3 h-3 ml-1 opacity-80" />}
+              {!m.cloud && <Cpu className="w-3 h-3 ml-1 opacity-80" />}
             </Button>
           ))}
         </div>

@@ -18,3 +18,16 @@ __MACOSX
 .vscode
 README.md
 supabase
+frontend
+src
+baileys-service
+.refs
+local-agent
+memory
+fcc-proxy
+oracle-bootstrap.sh
+*.md
+*.sh
+*.blend
+*.mp4
+*.pdf
