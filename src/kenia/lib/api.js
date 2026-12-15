@@ -5,7 +5,8 @@ import { loadChatConfig } from "@/kenia/storage/chatSecretary";
 const readBackendOverride = () => {
   try {
     const stored = (localStorage.getItem("kenia:baileys-backend-url") || "").trim().replace(/\/$/, "");
-    if (DEAD_BACKENDS.has(stored)) {
+    // URLs antigas de túnel (ngrok) ou do computador local não funcionam na nuvem.
+    if (DEAD_BACKENDS.has(stored) || /ngrok|localhost|127\.0\.0\.1/i.test(stored)) {
       localStorage.removeItem("kenia:baileys-backend-url");
       return "";
     }
@@ -25,7 +26,7 @@ const DEAD_BACKENDS = new Set([
   "https://deusfielbak.onrender.com",
   // "https://deusfieloficial.onrender.com", // REMOVIDO: este é o domínio oficial do frontend
 ]);
-const configuredBackend = (readBackendOverride() || import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
+const configuredBackend = (import.meta.env.VITE_BACKEND_URL || "").trim().replace(/\/$/, "");
 const BACKEND_URL = (DEAD_BACKENDS.has(configuredBackend) ? DEFAULT_BACKEND : configuredBackend || DEFAULT_BACKEND).replace(/\/$/, "");
 // Baileys pode rodar em um serviço separado do backend principal.
 const rawBaileysUrl = (readBackendOverride() || import.meta.env.VITE_BAILEYS_URL || configuredBackend || DEFAULT_BACKEND).trim().replace(/\/$/, "");
@@ -254,7 +255,7 @@ const buildLocalCaseAnalysis = (history = [], message = "") => {
 };
 
 const defaultWhatsAppConfig = {
-  provider: "zapi",
+  provider: "baileys",
   zapi_instance_id: "",
   zapi_instance_token: "",
   zapi_client_token: "",
@@ -1516,7 +1517,6 @@ const cloudFirstGetPaths = new Set(["/appointments", "/legal-deadlines", "/creat
 const cloudFirstPostPaths = new Set([
   "/chat/message", "/creatives/generate", "/creatives/fuse-images", "/creatives/edit",
   "/appointments", "/legal-deadlines", "/legal-deadlines/sync", "/leads", "/public/leads",
-  "/whatsapp/baileys/refresh", "/whatsapp/baileys/reconnect", "/whatsapp/baileys/logout",
   "/finance/transactions",
   "/processes",
   "/whatsapp/send",
@@ -1530,9 +1530,6 @@ const staticOnlyMutationPrefixes = ["/leads/"];
 const liveFirstWithStaticFallbackPostPaths = new Set([]);
 const fallbackToStaticPostPaths = new Set([
   "/debug/instruction",
-  "/whatsapp/baileys/refresh",
-  "/whatsapp/baileys/reconnect",
-  "/whatsapp/baileys/logout",
 ]);
 
 // Caminhos que, quando o backend live (Render) falha ou devolve lista vazia,
@@ -1544,11 +1541,6 @@ const fallbackToStaticGetPaths = new Set([
   "/whatsapp/contacts",
   "/whatsapp/config",
   "/whatsapp/logs",
-  "/whatsapp/baileys/status",
-  "/whatsapp/baileys/qr",
-  "/whatsapp/baileys/refresh",
-  "/whatsapp/baileys/reconnect",
-  "/whatsapp/baileys/logout",
   "/processes",
   "/crm/stages",
   "/dashboard/metrics",
@@ -1569,11 +1561,6 @@ const backendSafeGetPaths = new Set([
   "/whatsapp/qr/image",
   "/whatsapp/config",
   "/whatsapp/logs",
-  "/whatsapp/baileys/status",
-  "/whatsapp/baileys/qr",
-  "/whatsapp/baileys/refresh",
-  "/whatsapp/baileys/reconnect",
-  "/whatsapp/baileys/logout",
 ]);
 
 export const api = HAS_BACKEND

@@ -105,10 +105,8 @@ const SUPABASE_ANON_KEY =
 const MULTI_MODEL_FN = `${SUPABASE_URL}/functions/v1/multi-model-chat`;
 const CHAT_AI_FN = `${SUPABASE_URL}/functions/v1/chat-ai`;
 
-// O proxy local (FCC + Ollama) é exposto pelo ngrok na porta 11111.
-// NUNCA aponte o túnel direto para a 11434: o Ollama bloqueia Host/Origin externos.
-const DEFAULT_OLLAMA_URL =
-  import.meta.env.VITE_OLLAMA_URL || "https://october-detached-tipped.ngrok-free.dev";
+// Ollama é opcional (só se houver um servidor público). Sem ele, usa o gateway na nuvem.
+const DEFAULT_OLLAMA_URL = import.meta.env.VITE_OLLAMA_URL || "";
 const DEFAULT_OLLAMA_MODEL =
   import.meta.env.VITE_OLLAMA_MODEL || "qwen2.5:3b-instruct";
 
@@ -330,6 +328,7 @@ export default function ChatMultiModelo() {
 
   const streamOllama = async (allMessages) => {
     const base = (ollamaUrl || DEFAULT_OLLAMA_URL).trim().replace(/\/$/, "");
+    if (!base || /ngrok|localhost|127\.0\.0\.1/i.test(base)) return streamGateway(allMessages);
     try {
       const res = await fetch(`${base}/api/chat`, {
         method: "POST",

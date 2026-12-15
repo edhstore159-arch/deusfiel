@@ -108,33 +108,16 @@ export default function WhatsAppSettings() {
   useEffect(() => {
     if (cfg?.provider !== "baileys") return;
     pollBaileys();
-    const t = setInterval(pollBaileys, 30000);
+    // O QR do WhatsApp muda a cada ~20s: atualiza a cada 5s enquanto não conecta.
+    const t = setInterval(pollBaileys, baileysStatus?.connected ? 30000 : 5000);
     return () => clearInterval(t);
-  }, [cfg?.provider]);
+  }, [cfg?.provider, baileysStatus?.connected]);
 
   // Contadores de flapping para evitar desconexões falsas por glitch de rede/sidecar
   const failureCountRef = useRef(0);
   const disconnectCountRef = useRef(0);
-  const MAX_FAILURES_BEFORE_OFFLINE = 20;
+  const MAX_FAILURES_BEFORE_OFFLINE = 4;
   const MAX_DISCONNECTS_BEFORE_OFFLINE = 5;
-
-  // Auto-renew QR when it's about to expire (every 25 seconds when QR is visible)
-  useEffect(() => {
-    if (cfg?.provider !== "baileys" || baileysStatus?.connected || !baileysQr?.qr) return;
-    const t = setInterval(async () => {
-      try {
-        const { data: st } = await api.get("/whatsapp/baileys/status");
-        if (st?.connected) return;
-        if (st?.qr_available && st?.qr_expires_in_s != null && st.qr_expires_in_s < 20) {
-          const { data } = await api.post("/whatsapp/baileys/refresh");
-          if (data?.ok) {
-            setTimeout(() => pollBaileys(), 2000);
-          }
-        }
-      } catch {}
-    }, 25000);
-    return () => clearInterval(t);
-  }, [cfg?.provider, baileysStatus?.connected, baileysQr?.qr]);
 
   const load = async (attempt = 0) => {
     try {
@@ -194,9 +177,11 @@ export default function WhatsAppSettings() {
         return;
       }
       const msg =
-        e?.response?.status
-          ? `Backend respondeu ${e.response.status} em /whatsapp/baileys/status`
-          : "Não foi possível contatar o backend (sidecar Baileys offline).";
+        e?.response?.status === 401
+          ? "Token do WhatsApp inválido: VITE_BAILEYS_INTERNAL_TOKEN (Render) deve ser igual a BAILEYS_INTERNAL_TOKEN (Railway)."
+          : e?.response?.status
+            ? `O serviço do WhatsApp respondeu com erro ${e.response.status}. Tente Reconectar em instantes.`
+            : "Não foi possível falar com o serviço do WhatsApp na Railway. Verifique se ele está online e se VITE_BAILEYS_URL está correto.";
       setBaileysStatus((prev) => prev?.connected ? prev : { ok: false, connected: false, state: "offline", last_error: msg });
     }
   };
@@ -942,12 +927,12 @@ export default function WhatsAppSettings() {
                 {!baileysStatus?.connected && baileysQr?.qr && (
                   <Card className="p-5 border-nude-200 flex flex-col md:flex-row gap-5 items-center md:items-start">
                     <div className="p-3 bg-white border border-nude-200 rounded-md shrink-0 relative">
-                      <img src={baileysQr.qr} alt="QR Code" className="w-56 h-56" data-testid="baileys-qr-image" />
+                      <img src={baileysQr.qr} alt="QR Code" className="w-64 h-64 sm:w-72 sm:h-72" data-testid="baileys-qr-image" />
                       {/* Timer de expiração — o backend mantém o QR ativo por mais tempo e renova automaticamente */}
                       {typeof baileysQr.qr_expires_in_s === "number" && (
                         <div
                           className={`absolute bottom-1 right-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            baileysQr.qr_expires_in_s > 45
+                            baileysQr.qr_expires_in_s > 20
                               ? "bg-green-100 text-green-800 border border-green-300"
                               : "bg-red-100 text-red-800 border border-red-300 animate-pulse"
                           }`}

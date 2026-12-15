@@ -165,7 +165,7 @@ export default function Settings() {
             <div className="flex-1">
               <div className="font-display font-semibold text-lg">Provider de IA — Free vs Pago</div>
               <div className="text-xs text-nude-600 mt-1">
-                Escolha entre <strong>Claude Free</strong> (Nemotron via ngrok) ou <strong>Claude Pago</strong> (Claude via Emergent). Quando no modo Pago, o Nemotron gera e o Claude revisa automaticamente.
+                Escolha entre <strong>Claude Free</strong> (Nemotron na nuvem) ou <strong>Claude Pago</strong> (Claude via Emergent). Quando no modo Pago, o Nemotron gera e o Claude revisa automaticamente.
               </div>
             </div>
           </div>

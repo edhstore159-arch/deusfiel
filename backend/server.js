@@ -3164,7 +3164,7 @@ async function closeSock() {
 
 async function startSock() {
   // Respeita RENDER_DISABLE_BAILEYS_SPAWN — usa serviço Baileys externo
-  if (process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true") {
+  if ((process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true" || Boolean(process.env.BAILEYS_URL))) {
     console.log("[Baileys] RENDER_DISABLE_BAILEYS_SPAWN=true — usando serviço externo, pulando socket interno");
     connectionState = "open"; // assume externo gerencia conexão
     starting = false;
@@ -3571,7 +3571,7 @@ setInterval(() => {
 
 // ---- Render Keep-Alive: self-ping a cada 10min para evitar spin-down no plano gratuito ----
 const RENDER_SELF_PING_MS = 10 * 60 * 1000; // 10 minutos
-const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL || "https://deusfielbak.onrender.com";
+const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL || "https://backend-gygy.onrender.com";
 setInterval(() => {
   fetch(`${RENDER_EXTERNAL_URL}/api/health`, { method: "GET", signal: AbortSignal.timeout(10000) })
     .then((r) => console.log("[render-keepalive] Self-ping OK:", r.status))
@@ -3621,7 +3621,7 @@ const baileysRuntimeStatus = async () => {
   const externalUrl = process.env.BAILEYS_URL;
   const internalToken = process.env.BAILEYS_INTERNAL_TOKEN || "legalflow-baileys-2026";
 
-  if (externalUrl && process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true") {
+  if (externalUrl && (process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true" || Boolean(process.env.BAILEYS_URL))) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
@@ -3651,6 +3651,7 @@ const baileysRuntimeStatus = async () => {
     } catch (e) {
       console.warn("[baileysRuntimeStatus] Falha ao consultar serviço externo:", e?.message);
     }
+    return { ok: false, connected: false, state: "offline", last_error: "O serviço do WhatsApp (Railway) não respondeu. Verifique se ele está online.", qr_available: false, external: true };
   }
 
   // Fallback: status interno
@@ -4055,7 +4056,7 @@ app.get("/api/whatsapp/diagnostics", async (_req, res) => {
 });
 
 // ---- Baileys externo (Railway): repassa QR e comandos quando o socket interno está desligado ----
-const useExternalBaileys = () => Boolean(process.env.BAILEYS_URL) && process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true";
+const useExternalBaileys = () => Boolean(process.env.BAILEYS_URL) && (process.env.RENDER_DISABLE_BAILEYS_SPAWN === "true" || Boolean(process.env.BAILEYS_URL));
 async function externalBaileys(path, method = "GET") {
   const base = String(process.env.BAILEYS_URL).replace(/\/$/, "");
   const resp = await fetch(`${base}/api/whatsapp/baileys${path}`, {
@@ -4674,6 +4675,26 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
     if (!phone || !jid || !text) {
       return res.status(400).json({ ok: false, error: "missing fields" });
     }
+    if (message_id && seenWebhookIds.has(message_id)) {
+      return res.json({ ok: true, duplicate: true });
+    }
+    if (message_id) {
+      seenWebhookIds.add(message_id);
+      if (seenWebhookIds.size > 2000) seenWebhookIds.delete(seenWebhookIds.values().next().value);
+    }
+    // Responde já ao Railway; a IA roda em segundo plano para não estourar o timeout.
+    res.json({ ok: true, accepted: true });
+    processBaileysWebhook(req.body).catch((e) => console.error("[webhook/baileys] processing error:", e));
+  } catch (e) {
+    console.error("[webhook/baileys] error:", e);
+    if (!res.headersSent) res.status(500).json({ ok: false, error: e?.message || String(e) });
+  }
+});
+
+const seenWebhookIds = new Set();
+
+async function processBaileysWebhook({ phone, jid, is_lid, name, text, message_id, timestamp }) {
+  {
     console.log("[webhook/baileys] mensagem recebida", { phone, jid, is_lid, text: text.slice(0, 100) });
 
     // Normaliza JID para usar como chave nas stores
@@ -4692,9 +4713,7 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
     });
 
     // Se bot não está habilitado, só registra
-    if (!whatsappConfig.bot_enabled) {
-      return res.json({ ok: true, queued: false, reason: "bot_disabled" });
-    }
+    if (!whatsappConfig.bot_enabled) return;
 
     // Processa auto-resposta (reutiliza lógica existente)
     const history = aiHistory.get(normJid) || [];
@@ -4710,14 +4729,21 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
     ];
 
     // Chama Supabase Edge Function chat-ai (funciona 24/7, sem depender de PC local)
-    const result = await callChatAiFunction({
-      message: text,
-      history: history.slice(-20).map(h => ({ role: h.role, content: h.content })),
-      sessionId: `whatsapp:${normJid}`,
-      userId: normJid,
-      wantAudio: false,
-      returnAnalysis: false
-    });
+    let result = {};
+    try {
+      result = await callChatAiFunction({
+        message: text,
+        history: history.slice(-20).map(h => ({ role: h.role, content: h.content })),
+        sessionId: `whatsapp:${normJid}`,
+        userId: normJid,
+        wantAudio: false,
+        returnAnalysis: false
+      });
+    } catch (e) {
+      console.warn("[webhook/baileys] chat-ai falhou, usando provedores do backend:", e?.message);
+      const fallback = await callAI(messages, { whatsapp: true, userText: text }).catch(() => null);
+      if (fallback?.ok) result = fallback;
+    }
 
     let reply = result.response || result.reply || buildLocalLegalReply(normJid, text, name || phone);
 
@@ -4769,12 +4795,9 @@ app.post("/api/whatsapp/webhook/baileys", async (req, res) => {
       });
     }
 
-    res.json({ ok: true, queued: sent, provider: result.provider || "local", reply: reply.slice(0, 200) });
-  } catch (e) {
-    console.error("[webhook/baileys] error:", e);
-    res.status(500).json({ ok: false, error: e?.message || String(e) });
+    console.log("[webhook/baileys] resposta", { sent, provider: result.provider || "local" });
   }
-});
+}
 
 // ---- Fallback /api/* ----
 app.all("/api/*splat", (_req, res) => res.json(ok({ fallback: true })));

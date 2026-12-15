@@ -17,7 +17,9 @@ const OPENROUTER_FALLBACK_MODELS = [
   "openrouter/free",
 ];
 
-const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL") || "https://unabashed-vertical-crispness.ngrok-free.dev";
+// FCC (proxy local) só é usado se FCC_BASE_URL for um endereço público fixo; ngrok/localhost são ignorados.
+const FCC_RAW_URL = Deno.env.get("FCC_BASE_URL") || "";
+const FCC_BASE_URL = /ngrok|localhost|127\.0\.0\.1/i.test(FCC_RAW_URL) ? "" : FCC_RAW_URL;
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-3-5-sonnet-20241022";
 
@@ -199,6 +201,8 @@ async function tryOpenRouter(messages: any[], system?: string): Promise<Response
 }
 
 async function tryClaudeFCC(messages: any[], system?: string): Promise<Response> {
+  // Sem FCC na nuvem: usa Nemotron direto na NVIDIA (funciona com o PC desligado).
+  if (!FCC_BASE_URL) return tryNemotronDirect(messages, system);
   // Converte mensagens para formato Anthropic, suportando imagens (base64 data URLs)
   const apiMessages = messages.map((m: any) => {
     const content = m.content;

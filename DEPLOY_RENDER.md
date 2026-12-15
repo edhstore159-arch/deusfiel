@@ -111,7 +111,7 @@ Aba **Environment** → adicione **todas estas**:
 MONGO_URL=mongodb+srv://kenia-prod:SUA_SENHA@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
 DB_NAME=kenia_garcia_prod
 CORS_ORIGINS=https://kenia-frontend.onrender.com,https://kenia-garcia.com.br
-EMERGENT_LLM_KEY=sk-emergent-b3dBa17118c132bC5A
+EMERGENT_LLM_KEY=sua-chave-aqui
 BAILEYS_INTERNAL_TOKEN=GERAR_UMA_NOVA_TROCANDO_ESSE_TEXTO
 BAILEYS_URL=https://kenia-baileys.onrender.com
 BACKEND_WEBHOOK=https://kenia-backend.onrender.com/api/whatsapp/webhook/baileys
