@@ -1,3 +1,4 @@
+import { convertGeminiStream } from "./stream.ts";
 // Multi-model chat: Provedores diretos (cloud, grátis) → OpenRouter → Claude FCC.
 // Emergent removido como primário (requer $5+ lifetime spend para API externa).
 const corsHeaders = {
@@ -8,14 +9,14 @@ const corsHeaders = {
 const EMERGENT_BASE = "https://integrations.emergentagent.com/llm/chat/completions";
 
 const ZEN_BASE = "https://opencode.ai/zen/v1/chat/completions";
-const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "sk-xxtVUim9LH01AvL5ZYfecVTWXP9IbHLLrowGXrCTlQMwf5fndFqq5bsFeHURbNl8";
+const ZEN_KEY = Deno.env.get("ZEN_API_KEY") || "";
 
 const OPENROUTER_BASE = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
 // Modelos gratuitos OpenRouter (ordem de preferência)
 const OPENROUTER_FREE_MODELS = [
-  "nousresearch/hermes-4-70b",
   "openrouter/free",
+  "nousresearch/hermes-4-70b",
   "meta-llama/llama-3.1-405b-instruct:free",
   "google/gemma-2-9b-it:free",
   "mistralai/mistral-7b-instruct:free",
@@ -36,18 +37,15 @@ const NEMOTRON_MODEL = "nvidia/nemotron-3-super-120b-a12b";
 const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") || "";
 const GROQ_BASE = "https://api.groq.com/openai/v1";
 const GROQ_FREE_MODELS = [
-  "llama-3.1-70b-versatile",
-  "llama-3.1-8b-instant",
-  "mixtral-8x7b-32768",
-  "gemma2-9b-it",
+  Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
 ];
 
 // Google Gemini API direto
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const GEMINI_FREE_MODELS = [
-  "gemini-1.5-flash",
-  "gemini-1.5-pro",
+  Deno.env.get("GEMINI_MODEL") || "gemini-3.5-flash-lite",
 ];
 
 // Meta AI API direto
@@ -96,8 +94,14 @@ function convertMessagesForProvider(messages: any[], provider: "openai" | "anthr
   });
 }
 
+// O sinal permanece ativo enquanto o corpo da resposta é lido.
+const PROVIDER_TIMEOUT_MS = 20_000;
+async function fetchProvider(url: string, options: RequestInit): Promise<Response> {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+}
+
 async function tryEmergent(key: string, model: string, payload: any): Promise<Response> {
-  return fetch(EMERGENT_BASE, {
+  return fetchProvider(EMERGENT_BASE, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({ ...payload, model }),
@@ -116,7 +120,7 @@ async function tryZen(messages: any[], system?: string, model?: string): Promise
   const zenModels = model ? [model, "big-pickle", "deepseek-v4-flash-free"] : ["big-pickle", "deepseek-v4-flash-free"];
   for (const candidate of zenModels) {
     try {
-      const resp = await fetch(ZEN_BASE, {
+      const resp = await fetchProvider(ZEN_BASE, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -129,16 +133,18 @@ async function tryZen(messages: any[], system?: string, model?: string): Promise
         console.warn(`OpenCode Zen ${candidate} falhou: ${resp.status} ${text.slice(0, 200)}`);
         continue;
       }
-      // Verifica se o body é SSE (text/event-stream) ou JSON de erro
       const ct = resp.headers.get("content-type") || "";
       if (ct.includes("application/json")) {
         const body = await resp.json().catch(() => ({}));
-        const err = (body as any)?.error?.message || (body as any)?.error || "";
-        if (err) {
-          console.warn(`OpenCode Zen ${candidate} retornou erro: ${err}`);
-          continue;
+        const reply = body?.choices?.[0]?.message?.content;
+        if (!body?.error && typeof reply === "string" && reply.trim()) {
+          return new Response(JSON.stringify(body), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
         }
+        continue;
       }
+      if (!resp.body) continue;
       // SSE stream válido — converte para formato OpenAI SSE
       const reader = resp.body!.getReader();
       const decoder = new TextDecoder();
@@ -203,9 +209,9 @@ async function tryOpenRouter(messages: any[], system?: string): Promise<Response
     ...(system ? [{ role: "system", content: String(system) }] : []),
     ...messages,
   ], "openai");
-  for (const candidate of OPENROUTER_FALLBACK_MODELS) {
+  for (const candidate of OPENROUTER_FREE_MODELS) {
     try {
-      const resp = await fetch(OPENROUTER_BASE, {
+      const resp = await fetchProvider(OPENROUTER_BASE, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -252,7 +258,7 @@ async function tryClaudeFCC(messages: any[], system?: string): Promise<Response>
       content: String(content || ""),
     };
   });
-  const resp = await fetch(`${FCC_BASE_URL}/v1/messages`, {
+  const resp = await fetchProvider(`${FCC_BASE_URL}/v1/messages`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -344,7 +350,7 @@ async function tryNemotronDirect(messages: any[], system?: string): Promise<Resp
     ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
-  const resp = await fetch(`${NVIDIA_NIM_BASE}/chat/completions`, {
+  const resp = await fetchProvider(`${NVIDIA_NIM_BASE}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -383,10 +389,13 @@ async function tryOpenRouterDirect(messages: any[], system?: string, model?: str
     ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
-  const modelsToTry = model ? [model, ...OPENROUTER_FREE_MODELS.filter(m => m !== model)] : OPENROUTER_FREE_MODELS;
+  const requested = model?.startsWith("openrouter/") && model !== "openrouter/free"
+    ? model.slice("openrouter/".length) : model;
+  const modelsToTry = requested && requested !== "openrouter"
+    ? [...new Set([requested, ...OPENROUTER_FREE_MODELS])] : OPENROUTER_FREE_MODELS;
   for (const candidate of modelsToTry) {
     try {
-      const resp = await fetch(OPENROUTER_BASE, {
+      const resp = await fetchProvider(OPENROUTER_BASE, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -423,10 +432,13 @@ async function tryGroqDirect(messages: any[], system?: string, model?: string): 
     ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
-  const modelsToTry = model ? [model, ...GROQ_FREE_MODELS.filter(m => m !== model)] : GROQ_FREE_MODELS;
+  const requested = model?.replace(/^groq\//, "");
+  const retired = ["llama-3.1-70b-versatile", "mixtral-8x7b-32768", "gemma2-9b-it", "llama-3.1-8b-instant"];
+  const modelsToTry = requested && requested !== "groq" && !retired.includes(requested)
+    ? [...new Set([requested, ...GROQ_FREE_MODELS])] : GROQ_FREE_MODELS;
   for (const candidate of modelsToTry) {
     try {
-      const resp = await fetch(`${GROQ_BASE}/chat/completions`, {
+      const resp = await fetchProvider(`${GROQ_BASE}/chat/completions`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -463,56 +475,28 @@ async function tryGeminiDirect(messages: any[], system?: string, model?: string)
     parts: [{ text: String(m.content ?? "") }],
   }));
   const systemInstruction = { parts: [{ text: String(patchedSystem) }] };
-  const modelsToTry = model ? [model, ...GEMINI_FREE_MODELS.filter(m => m !== model)] : GEMINI_FREE_MODELS;
+  const requested = model?.replace(/^google\//, "");
+  const modelsToTry = requested && requested !== "gemini" && !requested.startsWith("gemini-1.5")
+    ? [...new Set([requested, ...GEMINI_FREE_MODELS])] : GEMINI_FREE_MODELS;
   for (const candidate of modelsToTry) {
     try {
-      const url = `${GEMINI_BASE}/models/${candidate}:streamGenerateContent?key=${GEMINI_API_KEY}`;
-      const resp = await fetch(url, {
+      const url = `${GEMINI_BASE}/models/${candidate}:streamGenerateContent?alt=sse`;
+      const resp = await fetchProvider(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
         body: JSON.stringify({
           contents: geminiMessages,
           system_instruction: systemInstruction,
-          generationConfig: { maxOutputTokens: 4096, temperature: 0.3 },
+          generationConfig: { maxOutputTokens: 4096 },
         }),
       });
       if (resp.ok && resp.body) {
         console.log(`[multi-model-chat] Gemini direto OK com ${candidate}`);
-        // Converte stream Gemini para OpenAI SSE
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        const sseChunks: string[] = [];
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const data = JSON.parse(line);
-              const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (text) {
-                sseChunks.push(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
-              }
-            } catch {}
-          }
-        }
-        if (sseChunks.length > 0) {
-          const stream = new ReadableStream({
-            start(controller) {
-              for (const chunk of sseChunks) controller.enqueue(new TextEncoder().encode(chunk));
-              controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
-              controller.close();
-            },
-          });
-          return new Response(stream, {
-            status: 200,
-            headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
-          });
-        }
+        // Converter compartilhado suporta eventos fragmentados e a última linha sem \n.
+        return new Response(convertGeminiStream(resp.body), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+        });
       }
       const text = await resp.text().catch(() => "");
       console.warn(`Gemini ${candidate} falhou: ${resp.status} ${text.slice(0, 200)}`);
@@ -535,7 +519,7 @@ async function tryMetaDirect(messages: any[], system?: string): Promise<Response
     ...messages,
   ], "openai");
   try {
-    const resp = await fetch(`${META_BASE}/chat/completions`, {
+    const resp = await fetchProvider(`${META_BASE}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -562,6 +546,11 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const { messages, model, system } = await req.json();
+    if (typeof model !== "string" || !model.trim()) {
+      return new Response(JSON.stringify({ error: "model obrigatório" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     if (!Array.isArray(messages) || !messages.length) {
       return new Response(JSON.stringify({ error: "messages obrigatório" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -571,10 +560,10 @@ Deno.serve(async (req) => {
     // ===== ROTAS DIRETAS — Provedores cloud gratuitos (sem Emergent) =====
 
     // OpenCode Zen (big-pickle, gratuito)
-    if (model === "big-pickle" || model === "zen") {
+    if (["big-pickle", "zen", "deepseek-v4-flash-free", "nemotron-3-ultra-free"].includes(model)) {
       console.log("Rota direta: OpenCode Zen");
       try {
-        const zenResp = await tryZen(messages, system, "big-pickle");
+        const zenResp = await tryZen(messages, system, model === "zen" ? "big-pickle" : model);
         if (zenResp) return zenResp;
       } catch (e) { console.warn("Zen erro:", (e as Error)?.message); }
     }
@@ -589,7 +578,7 @@ Deno.serve(async (req) => {
     }
 
     // Groq direto — modelos gratuitos rápidos
-    if (model === "groq" || model.startsWith("groq/") || GROQ_FREE_MODELS.includes(model)) {
+    if (model === "groq" || model.startsWith("groq/") || model.startsWith("llama-") || model.startsWith("mixtral-") || GROQ_FREE_MODELS.includes(model)) {
       console.log("Rota direta: Groq");
       try {
         const groqResp = await tryGroqDirect(messages, system, model);
@@ -598,7 +587,7 @@ Deno.serve(async (req) => {
     }
 
     // Google Gemini direto
-    if (model === "gemini" || model.startsWith("google/gemini") || GEMINI_FREE_MODELS.includes(model)) {
+    if (model === "gemini" || model.startsWith("google/gemini") || model.startsWith("gemini-") || GEMINI_FREE_MODELS.includes(model)) {
       console.log("Rota direta: Google Gemini");
       try {
         const geminiResp = await tryGeminiDirect(messages, system, model);
@@ -635,34 +624,23 @@ Deno.serve(async (req) => {
 
     // ===== FALLBACKS — Tentar provedores diretos disponíveis antes do Emergent =====
     const tryDirectFallbacks = async () => {
-      // OpenRouter (gratuito)
-      if (OPENROUTER_KEY) {
-        const orResp = await tryOpenRouterDirect(messages, system);
-        if (orResp) return orResp;
+      // Uma falha de rede em um provedor nunca interrompe os demais.
+      const attempts: Array<() => Promise<Response | null>> = [];
+      if (OPENROUTER_KEY) attempts.push(() => tryOpenRouterDirect(messages, system));
+      if (GROQ_API_KEY) attempts.push(() => tryGroqDirect(messages, system));
+      if (GEMINI_API_KEY) attempts.push(() => tryGeminiDirect(messages, system));
+      if (ZEN_KEY) attempts.push(() => tryZen(messages, system));
+      if (META_API_KEY) attempts.push(() => tryMetaDirect(messages, system));
+      if (NVIDIA_NIM_API_KEY) attempts.push(() => tryNemotronDirect(messages, system));
+      if (FCC_BASE_URL) attempts.push(() => tryClaudeFCC(messages, system));
+      for (const attempt of attempts) {
+        try {
+          const response = await attempt();
+          if (response?.ok && response.body) return response;
+        } catch {
+          console.warn("[multi-model-chat] Provedor indisponível; tentando alternativa.");
+        }
       }
-      // Groq (gratuito, rápido)
-      if (GROQ_API_KEY) {
-        const groqResp = await tryGroqDirect(messages, system);
-        if (groqResp) return groqResp;
-      }
-      // Gemini (gratuito)
-      if (GEMINI_API_KEY) {
-        const geminiResp = await tryGeminiDirect(messages, system);
-        if (geminiResp) return geminiResp;
-      }
-      // Meta AI
-      if (META_API_KEY) {
-        const metaResp = await tryMetaDirect(messages, system);
-        if (metaResp) return metaResp;
-      }
-      // Nemotron NIM
-      if (NVIDIA_NIM_API_KEY) {
-        const nemoResp = await tryNemotronDirect(messages, system);
-        if (nemoResp.ok) return nemoResp;
-      }
-      // Claude FCC
-      const claudeResp = await tryClaudeFCC(messages, system);
-      if (claudeResp.ok) return claudeResp;
       return null;
     };
 
@@ -681,7 +659,12 @@ Deno.serve(async (req) => {
             ...messages,
           ], "openai"),
         };
-        const upstream = await tryEmergent(emergentKey, candidate, emergentPayload);
+        let upstream: Response;
+        try {
+          upstream = await tryEmergent(emergentKey, candidate, emergentPayload);
+        } catch {
+          continue;
+        }
         if (upstream.ok && upstream.body) {
           console.log(`[multi-model-chat] Emergent OK com ${candidate}`);
           return new Response(upstream.body, {

@@ -25,11 +25,13 @@ export interface ImageOptions {
 const LOVABLE_KEY = Deno.env.get("LOVABLE_API_KEY");
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY");
 const EMERGENT_KEY = Deno.env.get("EMERGENT_API_KEY");
-const OLLAMA_URL = Deno.env.get("OLLAMA_URL")?.trim().replace(/\/+$/, "").replace(/\/api\/(generate|chat|tags)$/, "");
+const OLLAMA_RAW_URL = Deno.env.get("OLLAMA_URL")?.trim().replace(/\/+$/, "").replace(/\/api\/(generate|chat|tags)$/, "") || "";
+const OLLAMA_URL = isUnsupportedOllamaHost(OLLAMA_RAW_URL) ? "" : OLLAMA_RAW_URL;
 const OLLAMA_MODEL = Deno.env.get("OLLAMA_MODEL") || "qwen3:8b";
 const OLLAMA_API_KEY = Deno.env.get("OLLAMA_API_KEY");
 
-const FCC_BASE_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || "";
+const FCC_RAW_URL = Deno.env.get("FCC_BASE_URL")?.trim().replace(/\/+$/, "") || "";
+const FCC_BASE_URL = isUnsupportedOllamaHost(FCC_RAW_URL) ? "" : FCC_RAW_URL;
 const FCC_AUTH_TOKEN = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
 const FCC_MODEL = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
 
@@ -619,7 +621,9 @@ async function chatGeminiFallbackForClaude(opts: ChatOptions) {
 function isUnsupportedOllamaHost(rawUrl: string) {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase();
-    return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host.endsWith(".local");
+    return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "[::1]"
+      || host.endsWith(".local") || /ngrok/i.test(host)
+      || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
   } catch {
     return true;
   }
