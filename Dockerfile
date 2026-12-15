@@ -5,5 +5,6 @@ COPY backend/package*.json ./
 RUN npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 COPY backend/ ./
 ENV NODE_ENV=production
-EXPOSE 8080
+ENV EXTRA_PORT=8001
+EXPOSE 8080 8001
 CMD ["node", "server.js"]

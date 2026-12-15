@@ -4817,4 +4817,7 @@ app.all("/api/*splat", (_req, res) => res.json(ok({ fallback: true })));
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Backend running on :${PORT}`);
 });
+// Domínios antigos da Railway apontam para a porta 8001 (versão Python).
+const EXTRA_PORT = Number(process.env.EXTRA_PORT || 0);
+if (EXTRA_PORT && EXTRA_PORT !== PORT) app.listen(EXTRA_PORT, "0.0.0.0", () => console.log(`Backend also on :${EXTRA_PORT}`));
 // force rebuild Fri Dec  4 10:54:56 -03 2026
