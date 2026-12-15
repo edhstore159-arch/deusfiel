@@ -230,6 +230,10 @@ async function tryOpenRouter(messages: any[], system?: string): Promise<Response
 async function tryClaudeFCC(messages: any[], system?: string): Promise<Response> {
   // Sem FCC na nuvem: usa Nemotron direto na NVIDIA (funciona com o PC desligado).
   if (!FCC_BASE_URL) return tryNemotronDirect(messages, system);
+  // Força resposta em PT-BR e instruções críticas
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   // Converte mensagens para formato Anthropic, suportando imagens (base64 data URLs)
   const apiMessages = messages.map((m: any) => {
     const content = m.content;
@@ -259,9 +263,10 @@ async function tryClaudeFCC(messages: any[], system?: string): Promise<Response>
     },
     body: JSON.stringify({
       model: FCC_MODEL,
-      max_tokens: 8192,
+      max_tokens: 4096,
       stream: true,
-      system: system || "",
+      system: patchedSystem,
+      temperature: 0.3,
       messages: apiMessages,
     }),
   });
@@ -331,8 +336,12 @@ async function tryNemotronDirect(messages: any[], system?: string): Promise<Resp
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
+  // Força resposta em PT-BR e instruções críticas para modelos gratuitos
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   const apiMessages = convertMessagesForProvider([
-    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
   const resp = await fetch(`${NVIDIA_NIM_BASE}/chat/completions`, {
@@ -344,9 +353,9 @@ async function tryNemotronDirect(messages: any[], system?: string): Promise<Resp
     body: JSON.stringify({
       model: NEMOTRON_MODEL,
       messages: apiMessages,
-      max_tokens: 8192,
+      max_tokens: 4096,
       stream: true,
-      temperature: 0.7,
+      temperature: 0.3,
     }),
   });
   if (!resp.ok) {
@@ -366,8 +375,12 @@ async function tryNemotronDirect(messages: any[], system?: string): Promise<Resp
 // OpenRouter direto — modelos gratuitos
 async function tryOpenRouterDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
   if (!OPENROUTER_KEY) return null;
+  // Força resposta em PT-BR e instruções críticas para modelos gratuitos
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   const apiMessages = convertMessagesForProvider([
-    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
   const modelsToTry = model ? [model, ...OPENROUTER_FREE_MODELS.filter(m => m !== model)] : OPENROUTER_FREE_MODELS;
@@ -381,7 +394,7 @@ async function tryOpenRouterDirect(messages: any[], system?: string, model?: str
           "HTTP-Referer": "https://deusfiel.onrender.com",
           "X-Title": "Kenia Garcia Advocacia",
         },
-        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 8192, stream: true }),
+        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 4096, stream: true, temperature: 0.3 }),
       });
       if (resp.ok && resp.body) {
         console.log(`[multi-model-chat] OpenRouter direto OK com ${candidate}`);
@@ -402,8 +415,12 @@ async function tryOpenRouterDirect(messages: any[], system?: string, model?: str
 // Groq direto — modelos gratuitos rápidos
 async function tryGroqDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
   if (!GROQ_API_KEY) return null;
+  // Força resposta em PT-BR e instruções críticas para modelos gratuitos
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   const apiMessages = convertMessagesForProvider([
-    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
   const modelsToTry = model ? [model, ...GROQ_FREE_MODELS.filter(m => m !== model)] : GROQ_FREE_MODELS;
@@ -415,7 +432,7 @@ async function tryGroqDirect(messages: any[], system?: string, model?: string): 
           "Content-Type": "application/json",
           "Authorization": `Bearer ${GROQ_API_KEY}`,
         },
-        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 8192, stream: true, temperature: 0.7 }),
+        body: JSON.stringify({ model: candidate, messages: apiMessages, max_tokens: 4096, stream: true, temperature: 0.3 }),
       });
       if (resp.ok && resp.body) {
         console.log(`[multi-model-chat] Groq direto OK com ${candidate}`);
@@ -436,12 +453,16 @@ async function tryGroqDirect(messages: any[], system?: string, model?: string): 
 // Google Gemini direto
 async function tryGeminiDirect(messages: any[], system?: string, model?: string): Promise<Response | null> {
   if (!GEMINI_API_KEY) return null;
+  // Força resposta em PT-BR e instruções críticas para modelos gratuitos
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   // Converte para formato Gemini
   const geminiMessages = messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: String(m.content ?? "") }],
   }));
-  const systemInstruction = system ? { parts: [{ text: String(system) }] } : undefined;
+  const systemInstruction = { parts: [{ text: String(patchedSystem) }] };
   const modelsToTry = model ? [model, ...GEMINI_FREE_MODELS.filter(m => m !== model)] : GEMINI_FREE_MODELS;
   for (const candidate of modelsToTry) {
     try {
@@ -452,7 +473,7 @@ async function tryGeminiDirect(messages: any[], system?: string, model?: string)
         body: JSON.stringify({
           contents: geminiMessages,
           system_instruction: systemInstruction,
-          generationConfig: { maxOutputTokens: 8192, temperature: 0.7 },
+          generationConfig: { maxOutputTokens: 4096, temperature: 0.3 },
         }),
       });
       if (resp.ok && resp.body) {
@@ -505,8 +526,12 @@ async function tryGeminiDirect(messages: any[], system?: string, model?: string)
 // Meta AI direto
 async function tryMetaDirect(messages: any[], system?: string): Promise<Response | null> {
   if (!META_API_KEY) return null;
+  // Força resposta em PT-BR e instruções críticas para modelos gratuitos
+  const patchedSystem = system
+    ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
+    : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   const apiMessages = convertMessagesForProvider([
-    ...(system ? [{ role: "system", content: String(system) }] : []),
+    ...(patchedSystem ? [{ role: "system", content: String(patchedSystem) }] : []),
     ...messages,
   ], "openai");
   try {
@@ -516,7 +541,7 @@ async function tryMetaDirect(messages: any[], system?: string): Promise<Response
         "Content-Type": "application/json",
         "Authorization": `Bearer ${META_API_KEY}`,
       },
-      body: JSON.stringify({ model: META_MODEL, messages: apiMessages, max_tokens: 8192, stream: true, temperature: 0.7 }),
+      body: JSON.stringify({ model: META_MODEL, messages: apiMessages, max_tokens: 4096, stream: true, temperature: 0.3 }),
     });
     if (resp.ok && resp.body) {
       console.log(`[multi-model-chat] Meta AI direto OK`);
