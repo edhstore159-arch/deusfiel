@@ -6,33 +6,34 @@ import { Label } from "@/kenia/components/ui/label";
 import { toast } from "sonner";
 import { Send, Loader2, Bot, Trash2, Server, Sparkles, Brain, Zap, Cloud, Cpu } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { readChatSse } from "../lib/chat-stream";
 
 // Modelos oferecidos: Provedores cloud gratuitos (funcionam com PC desligado) + locais
 const MODELS = [
   // --- GRATUITOS CLOUD (funcionam 24/7 sem seu PC) ---
   {
     id: "groq/llama-3.1-70b-versatile",
-    label: "GROQ-70B",
+    label: "GPT-120B",
     provider: "groq",
-    model: "llama-3.1-70b-versatile",
+    model: "openai/gpt-oss-120b",
     icon: Zap,
     color: "from-green-500 to-emerald-600",
     cloud: true,
   },
   {
     id: "groq/llama-3.1-8b-instant",
-    label: "GROQ-8B",
+    label: "GPT-20B",
     provider: "groq",
-    model: "llama-3.1-8b-instant",
+    model: "openai/gpt-oss-20b",
     icon: Zap,
     color: "from-emerald-500 to-teal-600",
     cloud: true,
   },
   {
     id: "groq/mixtral-8x7b",
-    label: "GROQ-MIX",
+    label: "GROQ-AUTO",
     provider: "groq",
-    model: "mixtral-8x7b-32768",
+    model: "groq",
     icon: Zap,
     color: "from-teal-500 to-cyan-600",
     cloud: true,
@@ -164,6 +165,7 @@ const getAuthHeaders = async () => {
   const accessToken = data.session?.access_token || SUPABASE_ANON_KEY;
   return {
     "Content-Type": "application/json",
+    apikey: SUPABASE_ANON_KEY,
     Authorization: `Bearer ${accessToken}`,
   };
 };
@@ -177,7 +179,7 @@ const readJsonReply = (data) =>
   ).trim();
 
 export default function ChatMultiModelo() {
-  const [selected, setSelected] = useState(MODELS[0]);
+  const [selected, setSelected] = useState(MODELS.find((m) => m.id === "openrouter/free") || MODELS[0]);
   const [messages, setMessages] = useState([
     { role: "assistant", content: "Olá! Escolha um modelo acima e comece a conversar." },
   ]);
@@ -269,45 +271,7 @@ export default function ChatMultiModelo() {
     return msg;
   };
 
-  const readSse = async (res, onDelta) => {
-    if (!res.body) throw new Error("Resposta sem corpo");
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let fullResponse = "";
-    const handleLine = (line) => {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) return;
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") return;
-      try {
-        const data = JSON.parse(payload);
-        if (data?.error) throw new Error(data.error);
-        const delta =
-          data?.choices?.[0]?.delta?.content ??
-          data?.choices?.[0]?.message?.content ??
-          data?.delta?.text ??
-          data?.response ??
-          "";
-        if (typeof delta === "string" && delta) {
-          fullResponse += delta;
-          onDelta(delta);
-        }
-      } catch (e) {
-        if (e instanceof Error && e.message && !/JSON/i.test(e.message)) throw e;
-      }
-    };
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) handleLine(line);
-    }
-    if (buffer) handleLine(buffer);
-    return fullResponse;
-  };
+  const readSse = readChatSse;
 
   const streamGateway = async (allMessages) => {
     const res = await fetch(CHAT_AI_FN, {
@@ -320,7 +284,7 @@ export default function ChatMultiModelo() {
         model: selected.model || selected.id,
         stream: true,
       }),
-      signal: abortRef.current?.signal,
+      signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(150_000)]),
     });
     if (!res.ok) {
       let msg = `Gateway HTTP ${res.status}`;
@@ -351,7 +315,7 @@ export default function ChatMultiModelo() {
           system,
           model: modelId,
         }),
-        signal: abortRef.current?.signal,
+        signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(150_000)]),
       });
       if (!res.ok) {
         let msg = `Multi-modelo HTTP ${res.status}`;
@@ -381,7 +345,7 @@ export default function ChatMultiModelo() {
 
   const streamOllama = async (allMessages) => {
     const base = (ollamaUrl || DEFAULT_OLLAMA_URL).trim().replace(/\/$/, "");
-    if (!base || /ngrok|localhost|127\.0\.0\.1/i.test(base)) return streamGateway(allMessages);
+    if (!base || /ngrok|localhost|127\.0\.0\.1/i.test(base)) return streamMultiModel("openrouter/free", allMessages);
     try {
       const res = await fetch(`${base}/api/chat`, {
         method: "POST",
@@ -394,7 +358,7 @@ export default function ChatMultiModelo() {
           messages: allMessages,
           stream: true,
         }),
-        signal: abortRef.current?.signal,
+        signal: AbortSignal.any([abortRef.current.signal, AbortSignal.timeout(150_000)]),
       });
       if (!res.ok) {
         const detail = await res.text().catch(() => "");
@@ -429,13 +393,13 @@ export default function ChatMultiModelo() {
       if (userAborted()) throw e;
       console.warn("[ChatMultiModelo] Ollama indisponível, usando gateway:", (e as Error)?.message);
       dropStreamingAssistant();
-      toast.warning("Ollama indisponível — usando o gateway como alternativa.");
-      return streamGateway(allMessages);
+      toast.warning("Ollama indisponível — usando um provedor na nuvem.");
+      return streamMultiModel("openrouter/free", allMessages);
     }
   };
 
   const sendMessage = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || loading) return;
     abortRef.current = new AbortController();
     setLoading(true);
     const userMessage = { role: "user", content: input };
@@ -474,6 +438,7 @@ export default function ChatMultiModelo() {
         finalizeAssistant();
         return;
       }
+      dropStreamingAssistant();
       const errorMsg = friendlyError((e as Error)?.message || String(e));
       console.error("Chat error:", errorMsg, e);
       toast.error(errorMsg);
@@ -527,7 +492,7 @@ export default function ChatMultiModelo() {
             />
           </div>
           <p className="text-[11px] text-nude-500">
-            Use o túnel do proxy (porta 11111), nunca direto a 11434. O proxy libera CORS e reescreve o Host.
+            Ollama precisa estar hospedado em um servidor independente do seu computador. Sem ele, o chat tenta os provedores na nuvem.
           </p>
         </div>
       )}
@@ -564,7 +529,7 @@ export default function ChatMultiModelo() {
             className="flex-1"
             disabled={loading}
           />
-          <Button onClick={sendMessage} disabled={loading || !input.trim()}>
+          <Button aria-label="Enviar mensagem" onClick={sendMessage} disabled={loading || !input.trim()}>
             <Send className="w-5 h-5" />
           </Button>
         </div>
