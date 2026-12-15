@@ -4,6 +4,26 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Reserva na nuvem: Nemotron (NVIDIA NIM). Devolve nos formatos Anthropic e OpenAI.
+async function nimFallback(messages: any[], system: string, maxTokens: number, reason: string): Promise<Response> {
+  const key = Deno.env.get("NVIDIA_NIM_API_KEY") || "";
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  if (!key) return json({ error: `${reason} (e NVIDIA_NIM_API_KEY não configurada)` });
+  const apiMessages = [
+    ...(system ? [{ role: "system", content: system }] : []),
+    ...messages.filter((m: any) => m.role !== "system").map((m: any) => ({ role: m.role, content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) })),
+  ];
+  const r = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: Deno.env.get("NEMOTRON_MODEL") || "nvidia/nemotron-3-super-120b-a12b", messages: apiMessages, max_tokens: Math.min(maxTokens || 8000, 16000), temperature: 0.6 }),
+  });
+  const data = await r.json().catch(() => null);
+  const text = data?.choices?.[0]?.message?.content || "";
+  if (!r.ok || !text) return json({ error: `${reason}; Nemotron: ${data?.error?.message || data?.detail || r.status}` });
+  return json({ type: "message", content: [{ type: "text", text }], choices: [{ message: { role: "assistant", content: text } }], model: "nemotron-nim" });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -168,7 +188,10 @@ Deno.serve(async (req) => {
     }
 
     // FCC Provider (Free Claude Code) - Updated for local development
-    const fccUrl = Deno.env.get("FCC_URL") || "http://localhost:8082";
+    const fccUrl = Deno.env.get("FCC_URL") || "";
+    if (!fccUrl || /ngrok|localhost|127\.0\.0\.1/i.test(fccUrl)) {
+      return nimFallback(userMessages, systemPrompt, body.max_tokens, "FCC não está na nuvem");
+    }
     const fccToken = Deno.env.get("FCC_AUTH_TOKEN") || "freecc";
     const fccModel = Deno.env.get("FCC_MODEL") || "claude-sonnet-4-5";
 
@@ -185,6 +208,7 @@ Deno.serve(async (req) => {
     const fccModelName = modelMap[baseName] || (rawModel.includes("/") ? rawModel : `anthropic/${rawModel}`);
 
     const res = await fetch(`${fccUrl}/v1/messages`, {
+      signal: AbortSignal.timeout(120000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -202,10 +226,7 @@ Deno.serve(async (req) => {
 
     const rawText = await res.text();
     if (!res.ok) {
-      return new Response(JSON.stringify({ error: `FCC HTTP ${res.status}: ${rawText.slice(0, 300)}` }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return nimFallback(userMessages, systemPrompt, body.max_tokens, `FCC HTTP ${res.status}`);
     }
 
     let cleanedText = rawText;
