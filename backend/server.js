@@ -11,6 +11,11 @@ import {
 
 import dotenv from "dotenv";
 dotenv.config({ path: "./.env" });
+// O WhatsApp roda na Railway. Um segundo socket aqui derrubaria a sessão de lá,
+// então o Baileys interno só liga com ENABLE_INTERNAL_BAILEYS=true.
+if (process.env.ENABLE_INTERNAL_BAILEYS !== "true" && !process.env.BAILEYS_URL) {
+  process.env.BAILEYS_URL = "https://baileys-whatsapp-production-a91ccddd.up.railway.app";
+}
 
 import express from "express";
 import cors from "cors";
@@ -4223,6 +4228,12 @@ app.post("/api/whatsapp/baileys/reconnect", async (_req, res) => {
   } catch (e) {
     res.status(500).json({ ok: false, connected: false, state: connectionState, error: e?.message });
   }
+});
+
+app.post("/api/whatsapp/baileys/refresh", async (_req, res) => {
+  if (!useExternalBaileys()) return res.json({ ok: true });
+  try { const r = await externalBaileys("/refresh", "POST"); return res.status(r.ok ? 200 : 502).json({ ok: r.ok, external: true, ...r.data }); }
+  catch (e) { return res.status(502).json({ ok: false, error: e?.message }); }
 });
 
 app.post("/api/whatsapp/baileys/restart", async (_req, res) => {
