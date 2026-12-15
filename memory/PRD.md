@@ -26,3 +26,10 @@
 - P1: Trocar chaves expostas (NVIDIA, Emergent, OpenRouter, token legalflow-baileys-2026)
 - P1: Supabase: delete from wa_auth_state; deploy edge functions multi-model-chat chat-ai
 - P2: Unificar backend + Baileys num serviço; aviso quando WhatsApp desconectar
+
+## Atualização 2026-12-15 (tarde)
+- Teste ao vivo com nuvem: chat-ai, multi-model-chat (nemotron e claude-fcc), judge-ai, training-ai OK
+- fcc-proxy (Site Builder): chaves OpenCode/Emergent/Gemini/FCC inválidas → adicionada reserva Nemotron NIM (precisa deploy Supabase)
+- transcribe-audio: GEMINI_API_KEY inválida no Supabase (áudio WhatsApp não transcreve)
+- Backend: Baileys interno só com ENABLE_INTERNAL_BAILEYS=true; BAILEYS_URL padrão Railway; rota /refresh
+- Dockerfile → backend Node; Railway keniadstboard build OK mas domínio deusfiel-production.up.railway.app responde 502 (provável porta do domínio; precisa ver logs/config na Railway)
