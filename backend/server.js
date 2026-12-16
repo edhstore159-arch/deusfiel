@@ -62,7 +62,7 @@ if (supabaseDb && !SUPABASE_SERVICE_ROLE_KEY) {
 
 const authBackup = createAuthBackup(supabaseDb);
 
-async function callChatAiFunction({ message, history = [], sessionId = null, userId = null, wantAudio = false, returnAnalysis = false }) {
+async function callChatAiFunction({ message, history = [], sessionId = null, userId = null, wantAudio = false, returnAnalysis = false, systemPrompt = SECRETARIA_SYSTEM_PROMPT }) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("chat-ai indisponível: credenciais do backend ausentes");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Number(process.env.CHAT_AI_TIMEOUT_MS) || 20000);
@@ -82,6 +82,7 @@ async function callChatAiFunction({ message, history = [], sessionId = null, use
         user_id: userId,
         want_audio: wantAudio,
         return_analysis: returnAnalysis,
+        system_prompt: systemPrompt,
       }),
     });
     clearTimeout(timeout);
@@ -2961,36 +2962,19 @@ async function autoReply(jid, userText, contactName) {
   let result = {};
   let usedFallback = false;
 
-  if (isLawyerMode) {
-    // Modo advogado: usa callAI local (Edge Function não suporta modo advogado ainda)
-    const systemContent = `${activePrompt}\nNome do contato: ${contactName || "Cliente"}.`;
-    const messagesPayload = [
-      { role: "system", content: systemContent },
-      ...history.slice(-20),
-      { role: "user", content: userText },
-    ];
-    recordAutoReply({ step: "ai_request", jid, providers: ["zen"], model: "deepseek-v4-flash-free", mode: currentMode });
-    try {
-      result = await callAI(messagesPayload, { temperature: 0.7, userText, whatsapp: true, isLawyerMode, activePrompt });
-    } catch (e) {
-      recordAutoReply({ step: "ai_error", jid, error: e?.message || String(e) });
-      result = { ok: false, error: e?.message || String(e) };
-    }
-    usedFallback = !result.ok;
-    rawReply = usedFallback ? buildLocalLegalReply(jid, userText, contactName) : result.reply;
-  } else {
-    // Modo secretária: usa Supabase Edge Function chat-ai (funciona 24/7, sem depender de PC local)
-    recordAutoReply({ step: "ai_request", jid, providers: ["chat-ai"], model: "edge-function", mode: "secretary" });
-    result = await secretaryResponse(
-      () => callChatAiFunction({ message: userText, history: history.slice(-20), sessionId: `whatsapp:${jid}`, userId: jid, wantAudio: false, returnAnalysis: false }),
-      () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: `${activePrompt}${antiRepetitionContext}`, messages: [...history.slice(-20), { role: "user", content: userText }] })
-        .catch(() => callAI([{ role: "system", content: `${activePrompt}${antiRepetitionContext}` }, ...history.slice(-20), { role: "user", content: userText }], { whatsapp: true, userText })),
-      () => buildLocalLegalReply(jid, userText, contactName),
-    );
-    rawReply = result.reply;
-    usedFallback = Boolean(result.fallback);
-
-  }
+  // Secretária e atendimento jurídico usam o mesmo serviço do Chat Multimodelo.
+  const systemContent = `${activePrompt}${antiRepetitionContext}\nNome do contato: ${contactName || "Cliente"}.`;
+  const messagesPayload = [...history.slice(-20), { role: "user", content: userText }];
+  recordAutoReply({ step: "ai_request", jid, providers: ["multi-model-chat", "chat-ai"], model: "big-pickle", mode: isLawyerMode ? "lawyer" : "secretary" });
+  result = await secretaryResponse(
+    () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: systemContent, messages: messagesPayload }),
+    () => callChatAiFunction({ message: userText, history: history.slice(-20), sessionId: `whatsapp:${jid}`, userId: jid, wantAudio: false, returnAnalysis: false, systemPrompt: systemContent })
+      .then(data => { if (!responseText(data)) throw new Error("chat-ai sem resposta válida"); return data; })
+      .catch(() => callAI([{ role: "system", content: systemContent }, ...messagesPayload], { whatsapp: true, userText, isLawyerMode, activePrompt })),
+    () => buildLocalLegalReply(jid, userText, contactName),
+  );
+  rawReply = result.reply;
+  usedFallback = Boolean(result.fallback);
 
   let reply = cleanRepeatedText(removeTemporalLeaks(rawReply, userText));
 
@@ -4732,12 +4716,13 @@ async function processBaileysWebhook({ phone, jid, is_lid, name, text, message_i
     // Se bot não está habilitado, só registra
     if (!whatsappConfig.bot_enabled) return { ignored: true, reason: "bot_disabled" };
 
-    const history = [...(aiHistory.get(normJid) || [])];
+    const history = [...await loadPersistedAiHistory(normJid)];
     const systemPrompt = SECRETARIA_SYSTEM_PROMPT;
     const messages = [{ role: "system", content: systemPrompt }, ...history.slice(-20), { role: "user", content: text }];
     const result = await secretaryResponse(
-      () => callChatAiFunction({ message: text, history: history.slice(-20), sessionId: `whatsapp:${normJid}`, userId: normJid, wantAudio: false, returnAnalysis: false }),
-      () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: systemPrompt, messages: messages.filter(m => m.role !== "system") })
+      () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: systemPrompt, messages: messages.filter(m => m.role !== "system") }),
+      () => callChatAiFunction({ message: text, history: history.slice(-20), sessionId: `whatsapp:${normJid}`, userId: normJid, wantAudio: false, returnAnalysis: false, systemPrompt })
+        .then(data => { if (!responseText(data)) throw new Error("chat-ai sem resposta válida"); return data; })
         .catch(() => callAI(messages, { whatsapp: true, userText: text })),
       () => buildLocalLegalReply(normJid, text, name || phone),
     );
@@ -4762,6 +4747,7 @@ async function processBaileysWebhook({ phone, jid, is_lid, name, text, message_i
     const sent = true;
     history.push({ role: "user", content: text }, { role: "assistant", content: reply });
     aiHistory.set(normJid, trimAiHistory(history));
+    await persistAiTurn(normJid, text, reply);
     if (sent) {
       appendMessage(normJid, {
         id: `msg-${Date.now()}`,

@@ -19,7 +19,7 @@ function runtime(overrides = {}) {
   callAI: async () => ({ ok: true, reply: 'Resposta alternativa.', provider: 'test' }),
   transcribeAudioBuffer: async () => 'Pedido por áudio', trimAiHistory: h => h,
   recordAutoReply() {}, OPENAI_API_KEY: '', EMERGENT_API_KEY: '', LOVABLE_API_KEY: '',
-  sock: {}, connectionState: 'open', supabaseDb: null, loadPersistedAiHistory: async () => [],
+  sock: {}, connectionState: 'open', supabaseDb: null, loadPersistedAiHistory: async jid => context.aiHistory.get(jid) || [],
   loadConversationMode: async () => 'secretary', jidToPhone: () => '5511999990000',
   isConversationEnding: () => false, isThanksMessage: () => false, userAskedOfficeInfo: () => false,
   isHandoffRequest: () => false, isLegalCaseDescription: () => false,
@@ -145,4 +145,78 @@ test('real webhook recovers through cloud multimodel before backend fallback', a
   let fallbackCalls = 0;
   const { context, sent } = runtime({ callChatAiFunction: async () => { throw Error('inactive key'); }, requestCloudSecretary: async () => ({ ok: true, reply: 'Resposta hospedada', provider: 'multimodelo' }), callAI: async () => { fallbackCalls++; return { ok: false }; } });
   await context.processBaileysWebhook(incoming); assert.equal(sent[0].text, 'Resposta hospedada'); assert.equal(fallbackCalls, 0);
+});
+
+
+test('both WhatsApp paths prefer the same multimodel provider with complete context', async () => {
+  for (const path of ['autoReply', 'webhook']) {
+    let request, alternativeCalls = 0;
+    const prior = [{ role: 'user', content: 'Meu nome é Ana e moro em Recife' }, { role: 'assistant', content: 'Qual é a sua dúvida?' }];
+    const { context, sent } = runtime({
+      loadPersistedAiHistory: async () => prior.slice(),
+      requestCloudSecretary: async data => { request = data; return { ok: true, reply: 'Ana, qual documento você recebeu?', provider: 'multimodelo' }; },
+      callChatAiFunction: async () => { alternativeCalls++; throw Error('must not run'); },
+    });
+    if (path === 'autoReply') await context.autoReply(incoming.jid, incoming.text, incoming.name);
+    else await context.processBaileysWebhook(incoming);
+    assert.equal(alternativeCalls, 0);
+    assert.equal(request.messages.length, 3);
+    assert.equal(request.messages[0].content, prior[0].content);
+    assert.equal(request.messages[2].content, incoming.text);
+    assert.match(request.system, /Secretária/);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].reply || sent[0].text, 'Ana, qual documento você recebeu?');
+  }
+});
+test('cloud failure passes the secretary instructions and history to chat-ai', async () => {
+  for (const path of ['autoReply', 'webhook']) {
+    let request;
+    const { context, sent } = runtime({
+      loadPersistedAiHistory: async () => [{ role: 'user', content: 'Sou Ana' }],
+      requestCloudSecretary: async () => { throw Error('503'); },
+      callChatAiFunction: async data => { request = data; return { response: 'Ana, pode enviar o documento?', provider: 'edge' }; },
+    });
+    if (path === 'autoReply') await context.autoReply(incoming.jid, incoming.text, incoming.name);
+    else await context.processBaileysWebhook(incoming);
+    assert.match(request.systemPrompt, /Secretária/);
+    assert.equal(request.history[0].content, 'Sou Ana');
+    assert.equal(sent[0].reply || sent[0].text, 'Ana, pode enviar o documento?');
+  }
+});
+test('an empty chat-ai fallback still tries backend providers', async () => {
+  const { context, sent } = runtime({ callChatAiFunction: async () => ({ response: '' }) });
+  await context.processBaileysWebhook(incoming);
+  assert.equal(sent[0].text, 'Resposta alternativa.');
+});
+test('webhook persists the conversation only after confirmed delivery', async () => {
+  const calls = [];
+  const { context } = runtime({
+    sendSidecarText: async () => { calls.push('send'); return { ok: true }; },
+    persistAiTurn: async (jid, text, reply) => { calls.push('persist'); assert.equal(jid, incoming.jid); assert.equal(text, incoming.text); assert.equal(reply, 'Como posso ajudar?'); },
+  });
+  await context.processBaileysWebhook(incoming);
+  assert.deepEqual(calls, ['send', 'persist']);
+});
+test('a failed delivery never persists an unsent assistant response', async () => {
+  let writes = 0;
+  const { context } = runtime({ sendSidecarText: async () => { throw Error('failed'); }, persistAiTurn: async () => { writes++; } });
+  await assert.rejects(context.processBaileysWebhook(incoming), /failed/);
+  assert.equal(writes, 0);
+});
+test('cloud multimodel request selects the existing chat model', async () => {
+  await requestCloudSecretary({ baseUrl: 'https://example.invalid', apiKey: 'public', messages: [{ role: 'user', content: 'Olá' }], system: 'Secretária' }, async (_url, options) => {
+    assert.equal(JSON.parse(options.body).model, 'big-pickle');
+    return Response.json({ response: 'Olá, como posso ajudar?' });
+  });
+});
+test('lawyer mode keeps its specialist prompt but uses the multimodel provider', async () => {
+  let request;
+  const { context, sent } = runtime({
+    loadConversationMode: async () => 'lawyer', buildLawyerSystemPrompt: () => 'Orientação jurídica especializada', saveConversationMode: async () => {},
+    requestCloudSecretary: async data => { request = data; return { ok: true, reply: 'Pode enviar o contrato para análise?', provider: 'multimodelo' }; },
+    callAI: async () => { throw Error('must not run'); },
+  });
+  await context.autoReply(incoming.jid, incoming.text, incoming.name);
+  assert.match(request.system, /Orientação jurídica especializada/);
+  assert.equal(sent[0].meta.source, 'multimodelo');
 });

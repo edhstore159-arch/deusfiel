@@ -18,7 +18,7 @@ export async function withDeadline(operation, milliseconds, label) {
 
 export async function secretaryResponse(edge, fallback, localReply) {
   let result;
-  try { result = await withDeadline(edge, 25000, "chat-ai"); } catch { result = null; }
+  try { result = await withDeadline(edge, 25000, "secretary primary"); } catch { result = null; }
   if (responseText(result)) return { ...result, reply: responseText(result), ok: true };
   try { result = await withDeadline(fallback, 45000, "secretary providers"); } catch { result = null; }
   if (responseText(result)) return { ...result, reply: responseText(result), ok: true };
