@@ -502,7 +502,7 @@ async function tryMetaDirect(messages: any[], system?: string): Promise<Response
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
-    const { messages, model, system } = await req.json();
+    const { messages, model, system, cloudOnly = false } = await req.json();
     if (typeof model !== "string" || !model.trim()) {
       return new Response(JSON.stringify({ error: "model obrigatório" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -571,7 +571,7 @@ Deno.serve(async (req) => {
     }
 
     // Claude FCC via ngrok
-    if (model === "claude-fcc") {
+    if (model === "claude-fcc" && !cloudOnly) {
       console.log("Rota direta: Claude FCC");
       try {
         const claudeResp = await tryClaudeFCC(messages, system);
@@ -589,7 +589,7 @@ Deno.serve(async (req) => {
       if (ZEN_KEY) attempts.push(() => tryZen(messages, system));
       if (META_API_KEY) attempts.push(() => tryMetaDirect(messages, system));
       if (NVIDIA_NIM_API_KEY) attempts.push(() => tryNemotronDirect(messages, system));
-      if (FCC_BASE_URL) attempts.push(() => tryClaudeFCC(messages, system));
+      if (FCC_BASE_URL && !cloudOnly) attempts.push(() => tryClaudeFCC(messages, system));
       for (const attempt of attempts) {
         try {
           const response = await attempt();

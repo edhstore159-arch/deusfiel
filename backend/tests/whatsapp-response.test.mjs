@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { responseText, secretaryResponse, sendSidecarText, withDeadline } from '../whatsapp-response.js';
+import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders } from '../whatsapp-response.js';
 const source = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const fakeConsole = { log() {}, warn() {}, error() {} };
 const incoming = { phone: '5511999990000', jid: '123@lid', name: 'Cliente', text: 'Preciso de ajuda', message_id: 'test-id' };
@@ -123,4 +123,8 @@ test('concurrent webhook duplicates await the same delivery', async () => {
  const { call } = webhookHandler(async () => { calls++; await barrier; return { sent: true }; });
  const a = call({ ...incoming, token: 'test' }), b = call({ ...incoming, token: 'test' }); release();
  const responses = await Promise.all([a,b]); assert.equal(calls, 1); assert.equal(responses[1].data.duplicate, true);
+});
+
+test('WhatsApp and judge cloud selection excludes computer-dependent providers', () => {
+  assert.deepEqual(hostedProviders(['fcc','nvidia','zen','openrouter','emergent','ollama','pollinations']), ['nvidia','zen','openrouter','emergent','pollinations']);
 });

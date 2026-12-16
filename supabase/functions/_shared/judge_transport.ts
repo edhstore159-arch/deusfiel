@@ -24,7 +24,7 @@ export async function requestJudgeChat(options: {
   return fetcher(`${options.baseUrl.replace(/\/+$/, "")}/functions/v1/multi-model-chat`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ model: options.model, system: options.system, messages: options.messages }),
+    body: JSON.stringify({ model: options.model, system: options.system, messages: options.messages, cloudOnly: true }),
     signal: options.signal ?? AbortSignal.timeout(150_000),
   });
 }

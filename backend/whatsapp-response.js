@@ -37,3 +37,7 @@ export async function sendSidecarText({ baseUrl, token, phone, jid, text }, fetc
   }
   return body;
 }
+
+export function hostedProviders(providers) {
+  return providers.filter(provider => provider !== "fcc" && provider !== "ollama");
+}

@@ -27,7 +27,7 @@ describe("Juiz Virtual no mesmo caminho do Chat Multimodelo", () => {
     await requestJudgeChat({ baseUrl: "https://example.invalid", authorization: "Bearer test-session", apiKey: "test-public-key", model: "claude-fcc", system, messages }, fetcher);
     const call = fetcher.mock.calls[0];
     if (!call) throw new Error("A requisição não foi feita.");
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ model: "claude-fcc", system, messages });
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ model: "claude-fcc", system, messages, cloudOnly: true });
     expect(call[1]?.headers).toEqual({ "Content-Type": "application/json", apikey: "test-public-key", Authorization: "Bearer test-session" });
     expect(call[1]?.signal).toBeInstanceOf(AbortSignal);
   });
@@ -117,5 +117,38 @@ describe("Resposta completa do handler judge-ai", () => {
     const response = await handler(new Request("https://example.invalid/functions/v1/judge-ai", { method: "POST", body: JSON.stringify({ messages, model: "claude-fcc" }) }));
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "Modelo indisponível" });
+  });
+});
+
+import { requestJudgeReply } from "../kenia/lib/judge-response";
+describe("Juiz com chave inativa no serviço publicado", () => {
+  it("recupera o erro SSE antigo pelo multimodelo e preserva o protocolo jurídico", async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"Erro: todos provedores falharam. Último erro: API key is inactive"}}]}\n\ndata: [DONE]\n\n'))
+      .mockResolvedValueOnce(new Response('{"response":"Análise jurídica válida."}', { headers: { "Content-Type": "application/json" } }));
+    const onReset = vi.fn();
+    const reply = await requestJudgeReply({ baseUrl: "https://example.invalid", authorization: "Bearer session", apiKey: "public", model: "big-pickle", area: "", messages, onDelta: () => {}, onReset }, fetcher);
+    expect(reply).toBe("Análise jurídica válida."); expect(onReset).toHaveBeenCalledOnce();
+    const call = fetcher.mock.calls[1]; if (!call) throw Error("Fallback não chamado");
+    expect(call[0]).toBe("https://example.invalid/functions/v1/multi-model-chat");
+    const payload = JSON.parse(String(call[1]?.body)); expect(payload.cloudOnly).toBe(true); expect(payload.system).toContain("MISSÃO"); expect(payload.messages).toEqual(messages);
+  });
+  it("não converte falha de ambos os serviços em parecer", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response('{"error":"Sem provedor disponível"}', { status: 503 }));
+    await expect(requestJudgeReply({ baseUrl: "https://example.invalid", authorization: "Bearer session", apiKey: "public", model: "big-pickle", area: "", messages, onDelta: () => {}, onReset: () => {} }, fetcher)).rejects.toThrow("503");
+  });
+});
+
+describe("Juiz sem dependência de computador", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("o multimodelo não tenta FCC mesmo com proxy configurado quando cloudOnly está ativo", async () => {
+    vi.resetModules();
+    let handler: ((request: Request) => Promise<Response>) | undefined;
+    vi.stubGlobal("Deno", { env: { get: (key: string) => key === "FCC_BASE_URL" ? "https://computer-proxy.example.invalid" : undefined }, serve: (fn: (request: Request) => Promise<Response>) => { handler = fn; } });
+    const fetcher = vi.fn<typeof fetch>(); vi.stubGlobal("fetch", fetcher);
+    await import("../../supabase/functions/multi-model-chat/index");
+    if (!handler) throw Error("Handler não registrado");
+    const response = await handler(new Request("https://example.invalid", { method: "POST", body: JSON.stringify({ messages, model: "claude-fcc", cloudOnly: true }) }));
+    expect(response.status).toBe(503); expect(fetcher).not.toHaveBeenCalled();
   });
 });

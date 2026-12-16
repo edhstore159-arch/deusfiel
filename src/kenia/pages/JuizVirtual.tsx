@@ -40,7 +40,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/kenia/components/ui/
 import AutoImprovePanel from "@/kenia/components/AutoImprovePanel";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { readChatSse } from "../lib/chat-stream";
+import { requestJudgeReply } from "../lib/judge-response";
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/judge-ai`;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -241,22 +241,6 @@ export default function JuizVirtual() {
     try {
       const outgoing = buildOutgoingMessages(next.slice(0, -1));
       const { data } = await supabase.auth.getSession();
-      const res = await fetch(FN_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${data.session?.access_token || ANON}`,
-          apikey: ANON,
-        },
-        body: JSON.stringify({ messages: outgoing, model, area }),
-        signal: AbortSignal.timeout(150_000),
-      });
-
-      const contentType = res.headers.get("content-type") || "";
-      if (!res.ok || !res.body) {
-        const body = await res.text().catch(() => "");
-        throw new Error(`Juiz Virtual falhou (${res.status}): ${body || "sem detalhes"}`);
-      }
       const appendDelta = (delta: string) => {
         streamingContentRef.current += delta;
         const now = Date.now();
@@ -270,17 +254,16 @@ export default function JuizVirtual() {
           queueMicrotask(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
         }
       };
-      if (contentType.includes("application/json")) {
-        const result = await res.json();
-        if (result?.error) {
-          throw new Error(typeof result.error === "string" ? result.error : result.error.message || "Falha ao consultar o Juiz Virtual.");
-        }
-        const reply = result?.response ?? result?.choices?.[0]?.message?.content ?? result?.content;
-        if (typeof reply !== "string" || !reply.trim()) throw new Error("O provedor retornou uma resposta vazia.");
-        appendDelta(reply);
-      } else {
-        await readChatSse(res, appendDelta);
-      }
+      await requestJudgeReply({
+        baseUrl: import.meta.env.VITE_SUPABASE_URL,
+        authorization: `Bearer ${data.session?.access_token || ANON}`,
+        apiKey: ANON, messages: outgoing, model, area, onDelta: appendDelta,
+        onReset: () => {
+          streamingContentRef.current = "";
+          lastUpdate = 0;
+          setMessages((prev) => { const copy = [...prev]; copy[copy.length - 1] = { role: "assistant", content: "" }; return copy; });
+        },
+      });
       // Final update with complete content
       setMessages((prev) => {
         const copy = [...prev];

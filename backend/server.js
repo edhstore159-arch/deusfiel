@@ -1,4 +1,4 @@
-import { responseText, secretaryResponse, sendSidecarText, withDeadline } from "./whatsapp-response.js";
+import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders } from "./whatsapp-response.js";
 import { registerAiBuilderRoutes } from "./ai-builder-handler.js";
 import {
   getSystemPrompt,
@@ -2325,7 +2325,7 @@ async function callAI(messagesPayload, options = {}) {
   // Determina ordem de prioridade dos providers baseada em créditos do Emergent
   const basePriority = await getProviderPriority(EMERGENT_API_KEY, FCC_ENABLED);
   // Ordem desejada: Claude (FCC) primeiro, depois OpenRouter (Nemotron), depois os demais
-  const providerPriority = basePriority;
+  const providerPriority = (options.whatsapp || options.cloudOnly) ? hostedProviders(basePriority) : basePriority;
 
   // Filtra apenas providers que têm as keys/config necessárias
   const availableProviders = providerPriority.filter(p => {
@@ -3081,7 +3081,7 @@ async function generateJudgeReport(jid, conversationHistory, clientName, legalAr
     const result = await callAI([
       { role: "system", content: JUDGE_REPORT_PROMPT + areaContext },
       { role: "user", content: `Histórico da conversa:\n\n${historyText}\n\nGere a análise judicial completa no formato JSON especificado.` },
-    ], { temperature: 0.4, whatsapp: false });
+    ], { temperature: 0.4, whatsapp: false, cloudOnly: true });
     if (!result.ok) throw new Error(result.error || "Falha ao gerar relatório");
     const jsonMatch = result.reply.match(/\{[\s\S]*\}/);
     const reportData = jsonMatch ? JSON.parse(jsonMatch[0]) : { relatorio: result.reply.slice(0, 2000) };
