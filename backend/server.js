@@ -1,4 +1,4 @@
-import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders } from "./whatsapp-response.js";
+import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders, requestCloudSecretary } from "./whatsapp-response.js";
 import { registerAiBuilderRoutes } from "./ai-builder-handler.js";
 import {
   getSystemPrompt,
@@ -2983,7 +2983,8 @@ async function autoReply(jid, userText, contactName) {
     recordAutoReply({ step: "ai_request", jid, providers: ["chat-ai"], model: "edge-function", mode: "secretary" });
     result = await secretaryResponse(
       () => callChatAiFunction({ message: userText, history: history.slice(-20), sessionId: `whatsapp:${jid}`, userId: jid, wantAudio: false, returnAnalysis: false }),
-      () => callAI([{ role: "system", content: `${activePrompt}${antiRepetitionContext}` }, ...history.slice(-20), { role: "user", content: userText }], { whatsapp: true, userText }),
+      () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: `${activePrompt}${antiRepetitionContext}`, messages: [...history.slice(-20), { role: "user", content: userText }] })
+        .catch(() => callAI([{ role: "system", content: `${activePrompt}${antiRepetitionContext}` }, ...history.slice(-20), { role: "user", content: userText }], { whatsapp: true, userText })),
       () => buildLocalLegalReply(jid, userText, contactName),
     );
     rawReply = result.reply;
@@ -4736,7 +4737,8 @@ async function processBaileysWebhook({ phone, jid, is_lid, name, text, message_i
     const messages = [{ role: "system", content: systemPrompt }, ...history.slice(-20), { role: "user", content: text }];
     const result = await secretaryResponse(
       () => callChatAiFunction({ message: text, history: history.slice(-20), sessionId: `whatsapp:${normJid}`, userId: normJid, wantAudio: false, returnAnalysis: false }),
-      () => callAI(messages, { whatsapp: true, userText: text }),
+      () => requestCloudSecretary({ baseUrl: SUPABASE_URL, apiKey: SUPABASE_ANON_KEY, system: systemPrompt, messages: messages.filter(m => m.role !== "system") })
+        .catch(() => callAI(messages, { whatsapp: true, userText: text })),
       () => buildLocalLegalReply(normJid, text, name || phone),
     );
     let reply = responseText(result);

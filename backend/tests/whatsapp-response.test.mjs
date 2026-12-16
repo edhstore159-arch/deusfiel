@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders } from '../whatsapp-response.js';
+import { responseText, secretaryResponse, sendSidecarText, withDeadline, hostedProviders, requestCloudSecretary } from '../whatsapp-response.js';
 const source = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const fakeConsole = { log() {}, warn() {}, error() {} };
 const incoming = { phone: '5511999990000', jid: '123@lid', name: 'Cliente', text: 'Preciso de ajuda', message_id: 'test-id' };
@@ -10,7 +10,7 @@ function runtime(overrides = {}) {
  const sent = [], messages = [];
  const context = vm.createContext({
   console: fakeConsole, process: { env: { BAILEYS_URL: 'https://example.invalid' } }, Buffer,
-  responseText, secretaryResponse, withDeadline, sendSidecarText: async data => { sent.push(data); return { ok: true }; },
+  responseText, secretaryResponse, withDeadline, SUPABASE_URL: "https://example.invalid", SUPABASE_ANON_KEY: "public-test", requestCloudSecretary: async () => { throw Error("Use simulated backend providers"); }, sendSidecarText: async data => { sent.push(data); return { ok: true }; },
   whatsappConfig: { bot_enabled: true }, aiHistory: new Map(), conversationMode: new Map(),
   upsertContact() {}, appendMessage(jid, data) { messages.push(data); },
   SECRETARIA_SYSTEM_PROMPT: 'Secretária', buildLocalLegalReply: () => 'Pode me contar o que aconteceu?',
@@ -127,4 +127,22 @@ test('concurrent webhook duplicates await the same delivery', async () => {
 
 test('WhatsApp and judge cloud selection excludes computer-dependent providers', () => {
   assert.deepEqual(hostedProviders(['fcc','nvidia','zen','openrouter','emergent','ollama','pollinations']), ['nvidia','zen','openrouter','emergent','pollinations']);
+});
+
+test('inactive provider error encoded as success is not a secretary reply', async () => {
+  const result = await secretaryResponse(async () => ({ response: 'Erro: todos provedores falharam. Último erro: API key is inactive' }), async () => ({ ok: true, reply: 'Resposta do multimodelo' }), () => 'Local');
+  assert.equal(result.reply, 'Resposta do multimodelo');
+});
+test('cloud secretary reads fragmented UTF-8 and preserves history and system', async () => {
+  let payload;
+  const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Olá, como posso ajudar?"}}]}');
+  const response = new Response(new ReadableStream({ start(controller) { for (const byte of bytes) controller.enqueue(new Uint8Array([byte])); controller.close(); } }));
+  const history = [{ role: 'assistant', content: 'Diga seu nome' }, { role: 'user', content: 'Ana' }];
+  const result = await requestCloudSecretary({ baseUrl: 'https://example.invalid', apiKey: 'public', messages: history, system: 'Secretária jurídica' }, async (url, options) => { assert.equal(url, 'https://example.invalid/functions/v1/multi-model-chat'); payload = JSON.parse(options.body); return response; });
+  assert.equal(result.reply, 'Olá, como posso ajudar?'); assert.equal(result.provider, 'multimodelo'); assert.deepEqual(payload.messages, history); assert.equal(payload.cloudOnly, true); assert.equal(payload.system, 'Secretária jurídica');
+});
+test('real webhook recovers through cloud multimodel before backend fallback', async () => {
+  let fallbackCalls = 0;
+  const { context, sent } = runtime({ callChatAiFunction: async () => { throw Error('inactive key'); }, requestCloudSecretary: async () => ({ ok: true, reply: 'Resposta hospedada', provider: 'multimodelo' }), callAI: async () => { fallbackCalls++; return { ok: false }; } });
+  await context.processBaileysWebhook(incoming); assert.equal(sent[0].text, 'Resposta hospedada'); assert.equal(fallbackCalls, 0);
 });
