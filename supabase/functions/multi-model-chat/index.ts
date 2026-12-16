@@ -1,4 +1,5 @@
 import { convertGeminiStream } from "./stream.ts";
+import { convertMessagesForProvider, convertMessagesForGemini } from "../_shared/judge_transport.ts";
 // Multi-model chat: Provedores diretos (cloud, grátis) → OpenRouter → Claude FCC.
 // Emergent removido como primário (requer $5+ lifetime spend para API externa).
 const corsHeaders = {
@@ -69,31 +70,6 @@ const MODEL_CANDIDATES: Record<string, string[]> = {
 
 const FALLBACK_CANDIDATES = ["gpt-4o-mini"];
 
-// Converte mensagens com data URLs de imagem para formato apropriado por provedor
-function convertMessagesForProvider(messages: any[], provider: "openai" | "anthropic"): any[] {
-  return messages.map((m) => {
-    const content = m.content;
-    if (typeof content === "string" && content.startsWith("data:image/")) {
-      const match = content.match(/^data:(image\/\w+);base64,(.+)$/);
-      if (match) {
-        if (provider === "anthropic") {
-          return {
-            role: m.role,
-            content: [{ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } }],
-          };
-        } else {
-          // OpenAI format (Emergent, OpenRouter, NVIDIA NIM, etc.)
-          return {
-            role: m.role,
-            content: [{ type: "image_url", image_url: { url: content } }],
-          };
-        }
-      }
-    }
-    return { role: m.role, content: String(content ?? "") };
-  });
-}
-
 // O sinal permanece ativo enquanto o corpo da resposta é lido.
 const PROVIDER_TIMEOUT_MS = 20_000;
 async function fetchProvider(url: string, options: RequestInit): Promise<Response> {
@@ -146,7 +122,7 @@ async function tryZen(messages: any[], system?: string, model?: string): Promise
       }
       if (!resp.body) continue;
       // SSE stream válido — converte para formato OpenAI SSE
-      const reader = resp.body!.getReader();
+      const reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let hasContent = false;
@@ -241,23 +217,7 @@ async function tryClaudeFCC(messages: any[], system?: string): Promise<Response>
     ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
     : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   // Converte mensagens para formato Anthropic, suportando imagens (base64 data URLs)
-  const apiMessages = messages.map((m: any) => {
-    const content = m.content;
-    if (typeof content === "string" && content.startsWith("data:image/")) {
-      // Imagem em base64
-      const match = content.match(/^data:(image\/\w+);base64,(.+)$/);
-      if (match) {
-        return {
-          role: m.role === "assistant" ? "assistant" : "user",
-          content: [{ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } }],
-        };
-      }
-    }
-    return {
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: String(content || ""),
-    };
-  });
+  const apiMessages = convertMessagesForProvider(messages, "anthropic");
   const resp = await fetchProvider(`${FCC_BASE_URL}/v1/messages`, {
     method: "POST",
     headers: {
@@ -284,7 +244,7 @@ async function tryClaudeFCC(messages: any[], system?: string): Promise<Response>
     });
   }
   // Stream Anthropic SSE → converter para OpenAI SSE
-  const reader = resp.body!.getReader();
+  const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let fullText = "";
@@ -470,10 +430,7 @@ async function tryGeminiDirect(messages: any[], system?: string, model?: string)
     ? `INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.\n\n${system}`
     : "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. NUNCA responda em inglês. NÃO inclua raciocínio interno ou análise. Seja direto, claro e conciso.";
   // Converte para formato Gemini
-  const geminiMessages = messages.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: String(m.content ?? "") }],
-  }));
+  const geminiMessages = convertMessagesForGemini(messages);
   const systemInstruction = { parts: [{ text: String(patchedSystem) }] };
   const requested = model?.replace(/^google\//, "");
   const modelsToTry = requested && requested !== "gemini" && !requested.startsWith("gemini-1.5")

@@ -32,7 +32,11 @@ async function forwardToBackend(payload) {
   for (let i = 0; i < WEBHOOK_RETRY_DELAYS_MS.length; i++) {
     if (WEBHOOK_RETRY_DELAYS_MS[i]) await new Promise((r) => setTimeout(r, WEBHOOK_RETRY_DELAYS_MS[i]));
     try {
-      await axios.post(BACKEND_WEBHOOK, payload, { timeout: 60000, maxBodyLength: 50 * 1024 * 1024 });
+      const response = await axios.post(BACKEND_WEBHOOK, payload, { timeout: 180000, maxBodyLength: 50 * 1024 * 1024 });
+      if (response.data?.ok === false) {
+        console.warn("[baileys] backend rejected webhook:", response.data.error || "unknown");
+        return false;
+      }
       return true;
     } catch (error) {
       const status = error.response?.status;

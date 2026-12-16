@@ -40,6 +40,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/kenia/components/ui/
 import AutoImprovePanel from "@/kenia/components/AutoImprovePanel";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { readChatSse } from "../lib/chat-stream";
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/judge-ai`;
 const ANON = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -132,7 +133,7 @@ function groupBy<T>(arr: T[], key: (item: T) => string): { label: string; items:
   for (const item of arr) {
     const k = key(item);
     if (!map.has(k)) map.set(k, []);
-    map.get(k)!.push(item);
+    map.get(k)?.push(item);
   }
   return Array.from(map.entries()).map(([label, items]) => ({ label, items }));
 }
@@ -239,14 +240,16 @@ export default function JuizVirtual() {
 
     try {
       const outgoing = buildOutgoingMessages(next.slice(0, -1));
+      const { data } = await supabase.auth.getSession();
       const res = await fetch(FN_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${ANON}`,
+          Authorization: `Bearer ${data.session?.access_token || ANON}`,
           apikey: ANON,
         },
         body: JSON.stringify({ messages: outgoing, model, area }),
+        signal: AbortSignal.timeout(150_000),
       });
 
       const contentType = res.headers.get("content-type") || "";
@@ -254,47 +257,29 @@ export default function JuizVirtual() {
         const body = await res.text().catch(() => "");
         throw new Error(`Juiz Virtual falhou (${res.status}): ${body || "sem detalhes"}`);
       }
-      if (contentType.includes("application/json")) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j?.error || "Falha ao consultar o Juiz Virtual.");
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() || "";
-        for (const line of lines) {
-          const l = line.trim();
-          if (!l.startsWith("data:")) continue;
-          const payload = l.slice(5).trim();
-          if (!payload || payload === "[DONE]") continue;
-          try {
-            const json = JSON.parse(payload);
-            const delta = json?.choices?.[0]?.delta?.content;
-            if (delta) {
-              streamingContentRef.current += delta;
-              const now = Date.now();
-              // Batch updates to avoid excessive re-renders
-              if (now - lastUpdate >= UPDATE_INTERVAL_MS) {
-                lastUpdate = now;
-                setMessages((prev) => {
-                  const copy = [...prev];
-                  copy[copy.length - 1] = { role: "assistant", content: streamingContentRef.current };
-                  return copy;
-                });
-                queueMicrotask(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
-              }
-            }
-          } catch {
-            /* ignore parse errors */
-          }
+      const appendDelta = (delta: string) => {
+        streamingContentRef.current += delta;
+        const now = Date.now();
+        if (now - lastUpdate >= UPDATE_INTERVAL_MS) {
+          lastUpdate = now;
+          setMessages((prev) => {
+            const copy = [...prev];
+            copy[copy.length - 1] = { role: "assistant", content: streamingContentRef.current };
+            return copy;
+          });
+          queueMicrotask(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }));
         }
+      };
+      if (contentType.includes("application/json")) {
+        const result = await res.json();
+        if (result?.error) {
+          throw new Error(typeof result.error === "string" ? result.error : result.error.message || "Falha ao consultar o Juiz Virtual.");
+        }
+        const reply = result?.response ?? result?.choices?.[0]?.message?.content ?? result?.content;
+        if (typeof reply !== "string" || !reply.trim()) throw new Error("O provedor retornou uma resposta vazia.");
+        appendDelta(reply);
+      } else {
+        await readChatSse(res, appendDelta);
       }
       // Final update with complete content
       setMessages((prev) => {
@@ -305,7 +290,12 @@ export default function JuizVirtual() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(msg);
-      setMessages((prev) => prev.slice(0, -1));
+      setMessages((prev) => {
+        if (!streamingContentRef.current.trim()) return prev.slice(0, -1);
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: "assistant", content: `${streamingContentRef.current}\n\n> Resposta interrompida: ${msg}` };
+        return copy;
+      });
     } finally {
       setLoading(false);
     }
