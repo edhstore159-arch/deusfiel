@@ -753,7 +753,106 @@ async function chatMeta(opts: ChatOptions) {
   }
 }
 
+// ---------- Provedores do chat multimodelo (Groq / OpenRouter) ----------
+// Mesmos provedores e modelos gratuitos usados pela função multi-model-chat,
+// que está funcionando. Tentados ANTES de Meta/Emergent/Lovable (chaves inativas).
+const GROQ_KEY = Deno.env.get("GROQ_API_KEY") || "";
+const GROQ_MODELS = [Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
+const OPENROUTER_MODELS = ["openrouter/free", "nousresearch/hermes-4-70b", "meta-llama/llama-3.1-405b-instruct:free"];
+
+const PT_BR_GUARD = "INSTRUÇÃO CRÍTICA: Responda SEMPRE em português brasileiro. Não inclua raciocínio interno.";
+
+function toPlainMessages(messages: ChatMessage[]) {
+  const out = messages.map((m) => ({
+    role: m.role === "assistant" ? "assistant" : m.role === "system" ? "system" : "user",
+    content: messageToText(m.content),
+  }));
+  const sysIdx = out.findIndex((m) => m.role === "system");
+  if (sysIdx >= 0) out[sysIdx] = { ...out[sysIdx], content: `${PT_BR_GUARD}\n\n${out[sysIdx].content}` };
+  else out.unshift({ role: "system", content: PT_BR_GUARD });
+  return out;
+}
+
+function stripThinking(text: string) {
+  return String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+async function chatOpenAICompatible(
+  provider: "groq" | "openrouter",
+  url: string,
+  key: string,
+  models: string[],
+  opts: ChatOptions,
+  extraHeaders: Record<string, string> = {},
+) {
+  if (!key) return { ok: false as const, status: 0, error: `${provider} sem chave` };
+  const messages = toPlainMessages(opts.messages);
+  let lastStatus = 0;
+  let lastError = "";
+  for (const model of models) {
+    // Se o modelo recusar response_format, tenta de novo sem ele.
+    for (const useFormat of opts.response_format ? [true, false] : [false]) {
+      try {
+        const resp = await fetchWithTimeout(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...extraHeaders },
+          body: JSON.stringify({
+            model,
+            messages,
+            stream: false,
+            temperature: typeof opts.temperature === "number" ? opts.temperature : 0.5,
+            max_tokens: Math.min(typeof opts.maxTokens === "number" ? opts.maxTokens : 4096, 8192),
+            ...(useFormat ? { response_format: opts.response_format } : {}),
+          }),
+        }, Math.min(opts.timeoutMs || 120000, 120000));
+        if (!resp.ok) {
+          lastStatus = resp.status;
+          lastError = await resp.text();
+          console.warn(`⚠️ ${provider} ${model} falhou:`, resp.status, lastError.slice(0, 200));
+          if (resp.status === 400 && useFormat) continue;
+          break;
+        }
+        const data = await resp.json();
+        const content = stripThinking(data?.choices?.[0]?.message?.content || "");
+        if (!content) { lastError = "resposta vazia"; break; }
+        return {
+          ok: true as const,
+          provider,
+          model,
+          data: { ...data, choices: [{ ...(data.choices?.[0] || {}), message: { role: "assistant", content } }] },
+        };
+      } catch (error) {
+        lastStatus = 0;
+        lastError = String(error instanceof Error ? error.message : error);
+        break;
+      }
+    }
+  }
+  return { ok: false as const, status: lastStatus, error: lastError || `${provider} indisponível` };
+}
+
+async function chatMultiModelProviders(opts: ChatOptions) {
+  if (GROQ_KEY) {
+    const r = await chatOpenAICompatible("groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, GROQ_MODELS, opts);
+    if (r.ok) return r;
+  }
+  if (OPENROUTER_KEY) {
+    const r = await chatOpenAICompatible("openrouter", "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_KEY, OPENROUTER_MODELS, opts, {
+      "HTTP-Referer": "https://deusfiel.onrender.com",
+      "X-Title": "DeusFiel",
+    });
+    if (r.ok) return r;
+  }
+  return null;
+}
+
 export async function chatCompletion(opts: ChatOptions) {
+  // 1º) Mesmo provedor do chat multimodelo (Groq → OpenRouter).
+  {
+    const r = await chatMultiModelProviders(opts);
+    if (r?.ok) return r;
+  }
   // Permite forçar um provider específico (ex.: "emergent" para análise de casos).
   if (opts.preferProvider && opts.preferProvider !== "auto") {
     if (opts.preferProvider === "meta" && META_API_KEY) {
