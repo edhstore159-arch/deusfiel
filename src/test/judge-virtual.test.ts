@@ -152,3 +152,46 @@ describe("Juiz sem dependência de computador", () => {
     expect(response.status).toBe(503); expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+import { judgeActionContext, requestJudgeAction } from "../kenia/lib/judge-actions";
+describe("Botões do juiz virtual", () => {
+  const history = [
+    { role: "user", content: "Caso A", attachments: [{ kind: "image", name: "prova.png", dataUrl: "data:image/png;base64,YQ==" }] },
+    { role: "assistant", content: "Sentença A" },
+    { role: "user", content: "Caso B" }, { role: "assistant", content: "Sentença B" },
+  ];
+  const options = { baseUrl: "https://example.invalid", authorization: "Bearer test", apiKey: "public", model: "big-pickle", area: "trabalhista", messages: history, index: 1 };
+  it("seleciona a sentença clicada sem incluir casos posteriores", () => {
+    const context = judgeActionContext(history, 1);
+    expect(context).toHaveLength(2); expect(context[1]?.content).toBe("Sentença A");
+    expect(context[0]?.content).toEqual([{ type: "text", text: "Caso A" }, { type: "image_url", image_url: { url: "data:image/png;base64,YQ==" } }]);
+  });
+  it("preserva PDF no contexto", () => {
+    const context = judgeActionContext([{ role: "user", content: "Provas", attachments: [{ kind: "pdf", name: "prova.pdf", dataUrl: "data:application/pdf;base64,YQ==" }] }, history[1]!], 1);
+    expect(context[0]?.content).toContainEqual({ type: "file", file: { filename: "prova.pdf", file_data: "data:application/pdf;base64,YQ==" } });
+  });
+  it.each([-1, 0, 9])("rejeita índice inválido ou não assistente: %s", (index) => expect(() => judgeActionContext(history, index)).toThrow("concluída"));
+  it("rejeita sentença vazia", () => expect(() => judgeActionContext([{ role: "assistant", content: " " }], 0)).toThrow("concluída"));
+  it.each(["improve_judge_sentence", "auto_correct", "improve_prompt"] as const)("executa %s pelo multimodelo e valida o resultado", async (action) => {
+    const field = action === "improve_prompt" ? "improved_prompt" : "corrected_response";
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ [field]: "Resultado válido" }), { headers: { "Content-Type": "application/json" } }));
+    const result = await requestJudgeAction({ ...options, action }, fetcher);
+    expect(result[field]).toBe("Resultado válido");
+    const call = fetcher.mock.calls[0]!; expect(call[0]).toBe("https://example.invalid/functions/v1/multi-model-chat");
+    const body = JSON.parse(String(call[1]?.body)); expect(body.model).toBe("big-pickle"); expect(body.cloudOnly).toBe(true);
+    expect(body.system).toContain("MISSÃO"); expect(body.system).toContain(field); expect(body.messages[1].content).toBe("Sentença A"); expect(JSON.stringify(body.messages)).not.toContain("Caso B");
+  });
+  it("lê resultado JSON dentro de SSE e remove think", async () => {
+    const text = '<think>interno</think>```json\n{"corrected_response":"Sentença melhorada"}\n```';
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`));
+    expect((await requestJudgeAction({ ...options, action: "improve_judge_sentence" }, fetcher)).corrected_response).toBe("Sentença melhorada");
+  });
+  it.each(["", "Erro: todos provedores falharam", "Texto sem JSON", '{"changes":[]}'])("não aceita resultado inválido: %s", async (text) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ response: text }), { headers: { "Content-Type": "application/json" } }));
+    await expect(requestJudgeAction({ ...options, action: "improve_prompt" }, fetcher)).rejects.toThrow();
+  });
+  it("preserva erro HTTP em vez de aparentar sucesso", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response("Modelo indisponível", { status: 503 }));
+    await expect(requestJudgeAction({ ...options, action: "improve_prompt" }, fetcher)).rejects.toThrow("503");
+  });
+});

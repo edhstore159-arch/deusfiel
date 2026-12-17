@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { CHAT_DEFAULT_PROMPT, loadChatConfig, saveChatConfig } from "@/kenia/storage/chatSecretary";
 import { jsPDF } from "jspdf";
+import { requestJudgeAction } from "../lib/judge-actions";
 
 const STORAGE_KEY = "legal-training:state";
 
@@ -1175,138 +1176,42 @@ function LegalTraining() {
     }
   };
 
-  // Judge action: Auto-correct the last assistant response
-  const autoCorrectJudgeSentence = async () => {
-    if (!currentSession || currentSession.mode !== "judge" || improvingJudgeSentence) return;
-    const lastAssistantMsg = [...currentSession.messages].reverse().find((m) => m.role === "assistant");
-    if (!lastAssistantMsg) return;
-    const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user");
-    const caseContext = lastUserMsg?.content || "";
-
-    setImprovingJudgeSentence(true);
+  const judgeActionInFlight = useRef(false);
+  const [activeJudgeAction, setActiveJudgeAction] = useState(null);
+  const runJudgeAction = async (action, index) => {
+    if (!currentSession || currentSession.mode !== "judge" || sending || judgeActionInFlight.current) return;
+    judgeActionInFlight.current = true;
+    setActiveJudgeAction({ action, index });
+    const prompt = action === "improve_prompt";
+    if (prompt) { setImprovingJudgePrompt(true); setShowImprovedJudgePrompt(false); }
+    else { setImprovingJudgeSentence(true); setShowImprovedJudgeSentence(false); }
+    const session = currentSession;
     try {
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "auto_correct",
-          mode: "judge",
-          area: currentSession.area || area,
-          case_text: caseContext,
-          response: lastAssistantMsg.content,
-        },
+      const { data } = await supabase.auth.getSession();
+      const result = await requestJudgeAction({
+        baseUrl: import.meta.env.VITE_SUPABASE_URL,
+        apiKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        authorization: `Bearer ${data.session?.access_token || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+        model: session.model || "big-pickle", area: session.area || area,
+        action, messages: session.messages, index,
       });
-
-      if (error) throw new Error(error.message);
-      if (data?.corrected_response) {
-        // Replace the last assistant message with corrected version
+      if (prompt) { setImprovedJudgePromptData(result); setShowImprovedJudgePrompt(true); }
+      else if (action === "auto_correct") {
         setCurrentSession((prev) => {
-          if (!prev) return prev;
-          const copy = [...prev];
-          const lastIdx = copy.findLastIndex((m) => m.role === "assistant");
-          if (lastIdx >= 0) {
-            copy[lastIdx] = { ...copy[lastIdx], content: data.corrected_response };
-          }
-          return copy;
+          if (!prev || prev.id !== session.id) return prev;
+          return { ...prev, messages: prev.messages.map((m, i) => i === index ? { ...m, content: result.corrected_response } : m) };
         });
-        toast.success("Sentença corrigida automaticamente!");
-      } else {
-        toast.error("Não foi possível corrigir automaticamente");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao corrigir: ${msg}`);
-    } finally {
-      setImprovingJudgeSentence(false);
+      } else { setImprovedJudgeSentence(result.corrected_response); setShowImprovedJudgeSentence(true); }
+      toast.success(prompt ? "Prompt melhorado gerado!" : "Sentença melhorada gerada!");
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally {
+      judgeActionInFlight.current = false; setActiveJudgeAction(null);
+      setImprovingJudgeSentence(false); setImprovingJudgePrompt(false);
     }
   };
- 
-  // Judge action: Improve the last assistant response
-  const improveJudgeSentence = async () => {
-    if (!currentSession || currentSession.mode !== "judge" || improvingJudgeSentence) return;
-    const lastAssistantMsg = [...currentSession.messages].reverse().find((m) => m.role === "assistant");
-    if (!lastAssistantMsg) return;
-    const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user");
-    const caseContext = lastUserMsg?.content || "";
-
-    setImprovingJudgeSentence(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "improve_judge_sentence",
-          mode: "judge",
-          area: currentSession.area || area,
-          case_text: caseContext,
-          response: lastAssistantMsg.content,
-        },
-      });
-
-      if (error) throw new Error(error.message);
-      if (data?.corrected_response) {
-        setImprovedJudgeSentence(data.corrected_response);
-        setShowImprovedJudgeSentence(true);
-        toast.success("Sentença melhorada gerada!");
-      } else {
-        toast.error("Não foi possível melhorar a sentença");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao melhorar: ${msg}`);
-    } finally {
-      setImprovingJudgeSentence(false);
-    }
-  };
-
-  // Judge action: Improve prompt for judge
-  const improveJudgePrompt = async () => {
-    if (!currentSession || currentSession.mode !== "judge" || improvingJudgePrompt) return;
-
-    setImprovingJudgePrompt(true);
-    try {
-      // Get current judge prompt for this area
-      const queryArea = currentSession.area || area || "civel";
-      const { data: promptData, error: promptError } = await supabase
-        .from("agent_prompts")
-        .select("prompt")
-        .eq("agent_type", "judge")
-        .eq("area", queryArea)
-        .single();
-
-      const currentPrompt = promptData?.prompt || "Prompt padrão do Juiz Virtual";
-
-      const lastAssistantMsg = [...currentSession.messages].reverse().find((m) => m.role === "assistant");
-      const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user");
-      const caseContext = lastUserMsg?.content || "";
-
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "improve_prompt",
-          mode: "judge",
-          area: queryArea,
-          current_prompt: currentPrompt,
-          evaluation_summary: `Sentença gerada para: ${caseContext.slice(0, 500)}`,
-          weaknesses: ["Pode melhorar fundamentação jurídica", "Adicionar mais citações de jurisprudência"],
-          tips: ["Usar artigos de lei específicos", "Estruturar em tópicos claros"],
-        },
-      });
-
-      if (error) throw new Error(error.message);
-      if (data?.improved_prompt) {
-        setImprovedJudgePromptData({
-          improved_prompt: data.improved_prompt,
-          changes: data.changes || [],
-          reasoning: data.reasoning || "",
-        });
-        setShowImprovedJudgePrompt(true);
-        toast.success("Prompt melhorado gerado!");
-      } else {
-        toast.error("Não foi possível gerar o prompt melhorado");
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(`Erro ao gerar prompt: ${msg}`);
-    } finally {
-      setImprovingJudgePrompt(false);
-    }
-  };
+  const autoCorrectJudgeSentence = (index) => runJudgeAction("auto_correct", index);
+  const improveJudgeSentence = (index) => runJudgeAction("improve_judge_sentence", index);
+  const improveJudgePrompt = (index) => runJudgeAction("improve_prompt", index);
 
   const resetSession = () => {
     setCurrentSession(null);
@@ -2552,12 +2457,12 @@ function LegalTraining() {
                             <div className="whitespace-pre-wrap break-words text-xs leading-relaxed">{m.content}</div>
                             {/* Judge action buttons for assistant messages */}
                             {m.role === "assistant" && currentSession?.mode === "judge" && (
-                              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border/50">
+                              <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-border/50">
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={autoCorrectJudgeSentence}
-                                  disabled={improvingJudgeSentence || sending}
+                                  onClick={() => autoCorrectJudgeSentence(i)}
+                                  disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                   className="h-7 text-xs gap-1"
                                   title="Corrigir sentença automaticamente (IA)"
                                 >
@@ -2567,24 +2472,24 @@ function LegalTraining() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={improveJudgeSentence}
-                                  disabled={improvingJudgeSentence || sending}
+                                  onClick={() => improveJudgeSentence(i)}
+                                  disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                   className="h-7 text-xs gap-1"
                                   title="Melhorar sentença com IA"
                                 >
                                   <Sparkles className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">Melhorar Sentença</span>
+                                  <span className="hidden sm:inline">{activeJudgeAction?.index === i && activeJudgeAction.action === "improve_judge_sentence" ? "Melhorando…" : "Melhorar Sentença"}</span>
                                 </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  onClick={improveJudgePrompt}
-                                  disabled={improvingJudgePrompt || sending}
+                                  onClick={() => improveJudgePrompt(i)}
+                                  disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                   className="h-7 text-xs gap-1"
                                   title="Gerar prompt melhorado para o Juiz"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
-                                  <span className="hidden sm:inline">Otimizar Prompt</span>
+                                  <span className="hidden sm:inline">{activeJudgeAction?.index === i && activeJudgeAction.action === "improve_prompt" ? "Gerando…" : "Otimizar Prompt"}</span>
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -2948,12 +2853,12 @@ function LegalTraining() {
                               <div className="whitespace-pre-wrap break-words text-xs leading-relaxed">{m.content}</div>
                               {/* Judge action buttons for assistant messages - mobile */}
                               {m.role === "assistant" && currentSession?.mode === "judge" && (
-                                <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-border/50">
+                                <div className="flex flex-wrap items-center gap-1.5 mt-2 pt-2 border-t border-border/50">
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={autoCorrectJudgeSentence}
-                                    disabled={improvingJudgeSentence || sending}
+                                    onClick={() => autoCorrectJudgeSentence(i)}
+                                    disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                     className="h-7 text-[10px] gap-1"
                                     title="Corrigir sentença automaticamente (IA)"
                                   >
@@ -2963,24 +2868,24 @@ function LegalTraining() {
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={improveJudgeSentence}
-                                    disabled={improvingJudgeSentence || sending}
+                                    onClick={() => improveJudgeSentence(i)}
+                                    disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                     className="h-7 text-[10px] gap-1"
                                     title="Melhorar sentença com IA"
                                   >
                                     <Sparkles className="h-3 w-3" />
-                                    <span>Melhorar Sentença</span>
+                                    <span>{activeJudgeAction?.index === i && activeJudgeAction.action === "improve_judge_sentence" ? "Melhorando…" : "Melhorar Sentença"}</span>
                                   </Button>
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={improveJudgePrompt}
-                                    disabled={improvingJudgePrompt || sending}
+                                    onClick={() => improveJudgePrompt(i)}
+                                    disabled={improvingJudgeSentence || improvingJudgePrompt || sending || !m.content?.trim()}
                                     className="h-7 text-[10px] gap-1"
                                     title="Gerar prompt melhorado para o Juiz"
                                   >
                                     <Edit3 className="h-3 w-3" />
-                                    <span>Otimizar Prompt</span>
+                                    <span>{activeJudgeAction?.index === i && activeJudgeAction.action === "improve_prompt" ? "Gerando…" : "Otimizar Prompt"}</span>
                                   </Button>
                                   <Button
                                     variant="ghost"
