@@ -1867,7 +1867,14 @@ function buildTemporalAnswer() {
 }
 
 function userAskedOfficeInfo(text) {
-  return /\b(áreas?|areas?|atua(?:ção|cao)?|atende|especialidades?|advogada|dra\.?\s*k[êe]nia|kenia\s+garcia|escrit[óo]rio|contato|whatsapp|email|telefone|previdenci[áa]rio|banc[áa]rio|fam[ií]lia|sucess[õo]es|invent[áa]rio)\b/i.test(String(text || ""));
+  const value = String(text || "").trim().toLowerCase();
+  if (!value) return false;
+  const asksContact = /\b(contato|whatsapp|e-?mail|telefone|endere[çc]o|localiza[çc][aã]o)\b/i.test(value) &&
+    /\b(qual|quais|me\s+(?:diz|informa|passa)|pode\s+me|preciso|quero|gostaria|contato)\b/i.test(value);
+  const asksAreas = /\b(quais?\s+(?:[áa]reas|especialidades|servi[çc]os)|[áa]reas\s+de\s+atua[çc][aã]o|em\s+que\s+[áa]reas)\b/i.test(value);
+  const asksFirmCoverage = /\b(dra\.?\s*k[êe]nia|kenia\s+garcia|escrit[óo]rio|voc[êe]s|advogada)\b/i.test(value) &&
+    /\b(atende|atendem|atua|atuam|trabalha|trabalham|especializada|especializadas)\b/i.test(value);
+  return asksContact || asksAreas || asksFirmCoverage;
 }
 
 function buildOfficeInfoReply() {
@@ -2694,11 +2701,13 @@ function buildLocalLegalReply(jid, userText, contactName) {
   const isSocial = /aposentadoria|aux[íi]lio|benef[íi]cio|inss|previdenci[aá]rio|bpc|loas/.test(txt);
   const isConsumer = /consumidor|produto|servi[cç]o|defeito|garantia|cdc|pr[aá]tica abusiva/.test(txt);
 
-  // Saudação inicial
-  if (userTurns <= 1) return OFFICIAL_GREETING;
+  // Só use a apresentação para uma saudação simples. Uma primeira pergunta
+  // jurídica precisa de resposta relacionada ao assunto, mesmo no fallback local.
+  const isGreetingOnly = /^(?:ol[áa]|oi|bom\s+dia|boa\s+tarde|boa\s+noite|hello|hi|hey)[\s!,.?]*$/i.test(txt);
+  if (userTurns <= 1 && isGreetingOnly) return OFFICIAL_GREETING;
 
-  // Resposta contextual baseada em palavras-chave
-  if (userTurns === 2) {
+  // Resposta contextual baseada em palavras-chave, inclusive no primeiro contato.
+  if (userTurns <= 2) {
     if (isUrgent) return `${name}, entendo a urgência. Para te orientar melhor, me conta: o que aconteceu exatamente e há algum prazo ou audiência marcada?`;
     if (isFamily) return `${name}, compreendo. Questões de família são delicadas. Me explica: envolve divórcio, guarda, pensão ou inventário?`;
     if (isBanking) return `${name}, problemas com banco são comuns. É sobre empréstimo, cartão, juros abusivos ou negativação indevida?`;
