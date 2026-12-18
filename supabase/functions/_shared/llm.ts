@@ -757,7 +757,13 @@ async function chatMeta(opts: ChatOptions) {
 // Mesmos provedores e modelos gratuitos usados pela função multi-model-chat,
 // que está funcionando. Tentados ANTES de Meta/Emergent/Lovable (chaves inativas).
 const GROQ_KEY = Deno.env.get("GROQ_API_KEY") || "";
-const GROQ_MODELS = [Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+// Cada modelo do Groq tem seu próprio limite por minuto: se um estourar, o próximo assume.
+const GROQ_MODELS = [...new Set([
+  Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+])];
 const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY") || "";
 const OPENROUTER_MODELS = ["openrouter/free", "nousresearch/hermes-4-70b", "meta-llama/llama-3.1-405b-instruct:free"];
 
@@ -792,7 +798,10 @@ async function chatOpenAICompatible(
   let lastError = "";
   for (const model of models) {
     // Se o modelo recusar response_format, tenta de novo sem ele.
-    for (const useFormat of opts.response_format ? [true, false] : [false]) {
+    const attempts: boolean[] = opts.response_format ? [true, false] : [false];
+    let rateLimitRetried = false;
+    for (let ai = 0; ai < attempts.length; ai++) {
+      const useFormat = attempts[ai];
       try {
         const resp = await fetchWithTimeout(url, {
           method: "POST",
@@ -811,6 +820,16 @@ async function chatOpenAICompatible(
           lastError = await resp.text();
           console.warn(`⚠️ ${provider} ${model} falhou:`, resp.status, lastError.slice(0, 200));
           if (resp.status === 400 && useFormat) continue;
+          // Limite por minuto: espera curta e tenta o mesmo modelo mais uma vez.
+          if (resp.status === 429 && !rateLimitRetried) {
+            const wait = Number(resp.headers.get("retry-after"));
+            if (Number.isFinite(wait) && wait > 0 && wait <= 6) {
+              rateLimitRetried = true;
+              await new Promise((r) => setTimeout(r, Math.ceil(wait * 1000) + 250));
+              ai--;
+              continue;
+            }
+          }
           break;
         }
         const data = await resp.json();
