@@ -19,10 +19,23 @@ import { CHAT_DEFAULT_PROMPT, loadChatConfig, saveChatConfig } from "@/kenia/sto
 import { jsPDF } from "jspdf";
 import { requestJudgeAction } from "../lib/judge-actions";
 import { buildTrainingRequest, normalizeCorrection, correctionResponseText } from "../lib/legal-training-request.mjs";
+import { requestTrainingCorrection } from "../lib/legal-training-correction.mjs";
 
-const invokeTrainingAI = (name, options) => supabase.functions.invoke(name, {
-  ...options, body: buildTrainingRequest(options.body),
-});
+const invokeTrainingAI = async (name, options) => {
+  const body = buildTrainingRequest(options.body);
+  if (body.action === "evaluate_and_correct") {
+    const { data: authData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    const data = await requestTrainingCorrection({
+      body,
+      primary: () => supabase.functions.invoke(name, { ...options, body }),
+      baseUrl: import.meta.env.VITE_SUPABASE_URL,
+      apiKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      accessToken: authData.session?.access_token,
+    });
+    return { data, error: null };
+  }
+  return supabase.functions.invoke(name, { ...options, body });
+};
 
 const STORAGE_KEY = "legal-training:state";
 
