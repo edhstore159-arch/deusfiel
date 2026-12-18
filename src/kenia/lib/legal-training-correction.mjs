@@ -94,7 +94,7 @@ export async function requestTrainingCorrection(options) {
   }
 
   try {
-    const response = await options.fetcher(`${options.baseUrl.replace(/\/+$/, "")}/functions/v1/multi-model-chat`, {
+    const response = await (options.fetcher || globalThis.fetch)(`${options.baseUrl.replace(/\/+$/, "")}/functions/v1/multi-model-chat`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

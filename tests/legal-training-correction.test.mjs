@@ -84,3 +84,13 @@ test('envia as instruções jurídicas uma única vez e mantém o modo advocacia
   assert.match(request.messages.at(-1).content, /modo ADVOCACIA/);
   assert.doesNotMatch(request.messages.at(-1).content, /legal_review_instructions/);
 });
+
+ test('usa o fetch do navegador quando a tela não injeta um cliente', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => sseResponse(JSON.stringify({ corrected_response: 'Resposta pelo navegador' })));
+  const result = await requestTrainingCorrection({
+    body, primary: async () => ({ data: null, error: new Error('non-2xx') }),
+    baseUrl: 'https://example.invalid', apiKey: 'public',
+  });
+  assert.equal(result.corrected_response, 'Resposta pelo navegador');
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+});
