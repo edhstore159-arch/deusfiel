@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { CHAT_DEFAULT_PROMPT, loadChatConfig, saveChatConfig } from "@/kenia/storage/chatSecretary";
 import { jsPDF } from "jspdf";
+import { requestPromptImprovement } from "../lib/legal-training-prompt.mjs";
 
 const STORAGE_KEY = "secretary-marketing:state";
 
@@ -171,17 +172,13 @@ export default function SecretaryMarketing() {
       const tips = tipsMatch ? tipsMatch[1].split("\n").filter((l) => l.startsWith("• ")).map((l) => l.slice(2)) : [];
 
       const currentPrompt = loadChatConfig().prompt || CHAT_DEFAULT_PROMPT;
-      const { data, error } = await supabase.functions.invoke("training-ai", {
-        body: {
-          action: "improve_prompt",
-          mode: "secretary",
-          current_prompt: currentPrompt,
-          evaluation_summary: feedback.slice(0, 2000),
-          weaknesses,
-          tips,
-        },
-      });
-      if (error) throw new Error(String(error.message || "Erro desconhecido"));
+      const body = { action: "improve_prompt", mode: "secretary", current_prompt: currentPrompt,
+        evaluation_summary: feedback.slice(0, 2000), weaknesses, tips };
+      const { data: authData } = await supabase.auth.getSession();
+      const data = await requestPromptImprovement({ body,
+        primary: () => supabase.functions.invoke("training-ai", { body }),
+        baseUrl: import.meta.env.VITE_SUPABASE_URL, apiKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        accessToken: authData.session?.access_token });
       if (data?.error) throw new Error(String(data.error));
       setImproveModal({ open: true, improved_prompt: data.improved_prompt || "", changes: data.changes || [], reasoning: data.reasoning || "" });
     } catch (e) {

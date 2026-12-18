@@ -20,12 +20,15 @@ import { jsPDF } from "jspdf";
 import { requestJudgeAction } from "../lib/judge-actions";
 import { buildTrainingRequest, normalizeCorrection, correctionResponseText } from "../lib/legal-training-request.mjs";
 import { requestTrainingCorrection } from "../lib/legal-training-correction.mjs";
+import { requestTrainingEvaluation } from "../lib/legal-training-evaluation.mjs";
+import { requestPromptImprovement } from "../lib/legal-training-prompt.mjs";
 
 const invokeTrainingAI = async (name, options) => {
   const body = buildTrainingRequest(options.body);
-  if (body.action === "evaluate_and_correct") {
+  if (["evaluate_and_correct", "evaluate", "secretary_evaluate", "improve_prompt"].includes(body.action)) {
     const { data: authData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-    const data = await requestTrainingCorrection({
+    const request = body.action === "evaluate_and_correct" ? requestTrainingCorrection : body.action === "improve_prompt" ? requestPromptImprovement : requestTrainingEvaluation;
+    const data = await request({
       body,
       primary: () => supabase.functions.invoke(name, { ...options, body }),
       baseUrl: import.meta.env.VITE_SUPABASE_URL,
@@ -1019,7 +1022,7 @@ function LegalTraining() {
 
     try {
       if (currentSession.mode === "secretary") {
-        const { data, error } = await supabase.functions.invoke("training-ai", {
+        const { data, error } = await invokeTrainingAI("training-ai", {
           body: {
             action: "secretary_evaluate",
             scenario: currentSession.case_data?.description || "",
@@ -1106,7 +1109,7 @@ function LegalTraining() {
 
     try {
       if (session.mode === "secretary") {
-        const { data, error } = await supabase.functions.invoke("training-ai", {
+        const { data, error } = await invokeTrainingAI("training-ai", {
           body: {
             action: "secretary_evaluate",
             scenario: session.case_data?.description || "",
@@ -1257,7 +1260,7 @@ function LegalTraining() {
         ? (currentPrompt || "Você é uma secretária jurídica experiente do escritório da Dra. Kênia Garcia. Responda de forma humanizada, empática e profissional.")
         : (currentPrompt || `Você é um profissional jurídico ${mode === "lawyer" ? "advogado" : "juiz"} experiente. Responda de forma clara, fundamentada e persuasiva, aplicando estratégias de atendimento ao cliente.`);
 
-      const { data, error } = await supabase.functions.invoke("training-ai", {
+      const { data, error } = await invokeTrainingAI("training-ai", {
         body: {
           action: "improve_prompt",
           mode: currentSession.mode || mode,
@@ -2130,7 +2133,7 @@ function LegalTraining() {
                               if (!secEval || secImprovingPrompt) return;
                               setSecImprovingPrompt(true);
                               try {
-                                const { data, error } = await supabase.functions.invoke("training-ai", {
+                                const { data, error } = await invokeTrainingAI("training-ai", {
                                   body: {
                                     action: "improve_prompt",
                                     mode: "secretary",

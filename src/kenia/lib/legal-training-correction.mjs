@@ -38,7 +38,7 @@ Reescreva a resposta completa com fundamentação pertinente aos fatos fornecido
   };
 }
 
-async function readProviderText(response) {
+export async function readProviderText(response) {
   if (!response.ok) {
     const details = (await response.text()).slice(0, 300);
     throw new Error(`O serviço alternativo respondeu ${response.status}: ${details || "sem detalhes"}`);
@@ -67,7 +67,7 @@ async function readProviderText(response) {
   return text;
 }
 
-export function parseMultimodelCorrection(raw) {
+export function parseMultimodelObject(raw) {
   let text = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   const codeBlock = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (codeBlock) text = codeBlock[1].trim();
@@ -81,7 +81,11 @@ export function parseMultimodelCorrection(raw) {
     }
   }
   if (!data || typeof data !== "object") throw new Error("A IA alternativa não retornou o resultado estruturado. Tente novamente.");
-  return normalizeCorrection({ ...data, provider: "multi-model-chat" });
+  return { ...data, provider: "multi-model-chat" };
+}
+
+export function parseMultimodelCorrection(raw) {
+  return normalizeCorrection(parseMultimodelObject(raw));
 }
 
 export async function requestTrainingCorrection(options) {
