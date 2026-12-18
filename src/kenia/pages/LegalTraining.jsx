@@ -130,7 +130,7 @@ function ScoreGauge({ score, label }) {
 }
 
 function CriteriaList({ criteria }) {
-  if (!criteria?.length) return null;
+  if (!Array.isArray(criteria) || criteria.length === 0) return null;
   return (
     <div className="space-y-1.5">
       {criteria.map((c, i) => (
@@ -262,7 +262,7 @@ function SuggestionsPanel({ suggestions, priority, quickWins }) {
         <div className="p-2 rounded bg-green-50 border border-green-200">
           <div className="text-[10px] font-medium text-green-700 mb-1">Melhorias rápidas:</div>
           {quickWins.map((w, i) => (
-            <div key={i} className="text-[10px] text-green-600">• {w}</div>
+            <div key={i} className="text-[10px] text-green-600">• {toText(w)}</div>
           ))}
         </div>
       )}
@@ -270,14 +270,103 @@ function SuggestionsPanel({ suggestions, priority, quickWins }) {
   );
 }
 
+// ── Proteção contra respostas da IA em formato inesperado ──────────────────
+// A IA às vezes devolve objeto/lista onde a tela espera texto. Renderizar isso
+// direto derruba a página ("Erro no Treinamento"), então tudo passa por aqui.
+function toText(v) {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.map(toText).filter(Boolean).join("; ");
+  if (typeof v === "object") {
+    return Object.entries(v)
+      .map(([k, val]) => { const t = toText(val); return t ? `${k}: ${t}` : ""; })
+      .filter(Boolean)
+      .join(" | ");
+  }
+  return String(v);
+}
+function toTextList(v) {
+  if (v == null || v === "") return [];
+  return (Array.isArray(v) ? v : [v]).map(toText).filter(Boolean);
+}
+function toScore(v) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+function sanitizeEvaluation(ev) {
+  if (!ev || typeof ev !== "object" || Array.isArray(ev)) return null;
+  const rawCriteria = Array.isArray(ev.criteria)
+    ? ev.criteria
+    : ev.criteria && typeof ev.criteria === "object"
+      ? Object.entries(ev.criteria).map(([name, val]) => (val && typeof val === "object" ? { name, ...val } : { name, feedback: val }))
+      : [];
+  return {
+    ...ev,
+    feedback: toText(ev.feedback),
+    criteria: rawCriteria.filter((c) => c && typeof c === "object").map((c) => ({
+      ...c,
+      name: toText(c.name),
+      feedback: toText(c.feedback),
+      score: toScore(c.score),
+      max: toScore(c.max),
+      met: Boolean(c.met),
+    })),
+    strengths: toTextList(ev.strengths),
+    weaknesses: toTextList(ev.weaknesses),
+    tips: toTextList(ev.tips),
+  };
+}
+function sanitizeSession(session) {
+  if (!session || typeof session !== "object") return null;
+  const cd = session.case_data && typeof session.case_data === "object" && !Array.isArray(session.case_data)
+    ? { ...session.case_data }
+    : { description: toText(session.case_data) };
+  ["title", "description", "parties", "question", "real_reference", "source", "client_context"].forEach((k) => {
+    if (cd[k] != null) cd[k] = toText(cd[k]);
+  });
+  ["key_issues", "applicable_laws", "hints"].forEach((k) => {
+    if (cd[k] != null) cd[k] = toTextList(cd[k]);
+  });
+  if (cd.strategy != null && (typeof cd.strategy !== "object" || Array.isArray(cd.strategy))) {
+    cd.strategy = { name: toText(cd.strategy) };
+  }
+  return {
+    ...session,
+    case_data: cd,
+    messages: (Array.isArray(session.messages) ? session.messages : [])
+      .filter((m) => m && typeof m === "object")
+      .map((m) => ({ ...m, role: m.role === "user" ? "user" : "assistant", content: toText(m.content) })),
+    score: toScore(session.score),
+    evaluation: sanitizeEvaluation(session.evaluation),
+    lawyer_feedback: session.lawyer_feedback == null ? session.lawyer_feedback : toText(session.lawyer_feedback),
+  };
+}
+function sanitizeStats(stats) {
+  const base = stats && typeof stats === "object" ? stats : {};
+  const out = { ...base };
+  ["lawyer", "judge", "secretary"].forEach((k) => {
+    const v = base[k] && typeof base[k] === "object" ? base[k] : {};
+    out[k] = { total: Number(v.total) || 0, passed: Number(v.passed) || 0 };
+  });
+  return out;
+}
+
 function LegalTraining() {
   const saved = loadState();
   const [mode, setMode] = useState("lawyer");
   const [area, setArea] = useState("civel");
   const [difficulty, setDifficulty] = useState("medio");
-  const [sessions, setSessions] = useState(saved.sessions || []);
-  const [stats, setStats] = useState(saved.stats || { lawyer: { total: 0, passed: 0 }, judge: { total: 0, passed: 0 } });
-  const [currentSession, setCurrentSession] = useState(null);
+  const [sessions, setSessions] = useState(() => (saved.sessions || []).map(sanitizeSession).filter(Boolean));
+  const [stats, setStatsRaw] = useState(() => sanitizeStats(saved.stats));
+  const setStats = useCallback((v) => setStatsRaw((prev) => sanitizeStats(typeof v === "function" ? v(prev) : v)), []);
+  const [currentSession, setCurrentSessionRaw] = useState(null);
+  // Toda sessão passa pela limpeza antes de ir para a tela.
+  const setCurrentSession = useCallback(
+    (v) => setCurrentSessionRaw((prev) => sanitizeSession(typeof v === "function" ? v(prev) : v)),
+    [],
+  );
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [showConfig, setShowConfig] = useState(true);
@@ -967,7 +1056,7 @@ function LegalTraining() {
       };
       setCurrentSession(finalSession);
 
-      const newStats = { ...stats };
+      const newStats = sanitizeStats(stats);
       newStats[mode].total++;
       if (data.score >= 60) newStats[mode].passed++;
       setStats(newStats);
@@ -1051,7 +1140,7 @@ function LegalTraining() {
         };
         setCurrentSession(finalSession);
 
-        const newStats = { ...stats };
+        const newStats = sanitizeStats(stats);
         newStats[session.mode].total++;
         if (data.score >= 60) newStats[session.mode].passed++;
         setStats(newStats);
@@ -1959,7 +2048,7 @@ function LegalTraining() {
                       <div className="mt-2">
                         <div className="text-[10px] font-medium text-green-700 mb-1">Pontos Fortes:</div>
                         {currentSession.evaluation.strengths.map((s, i) => (
-                          <div key={i} className="text-[10px] text-muted-foreground">• {s}</div>
+                          <div key={i} className="text-[10px] text-muted-foreground">• {toText(s)}</div>
                         ))}
                       </div>
                     )}
@@ -1967,7 +2056,7 @@ function LegalTraining() {
                       <div className="mt-2">
                         <div className="text-[10px] font-medium text-red-700 mb-1">Pontos a Melhorar:</div>
                         {currentSession.evaluation.weaknesses.map((w, i) => (
-                          <div key={i} className="text-[10px] text-muted-foreground">• {w}</div>
+                          <div key={i} className="text-[10px] text-muted-foreground">• {toText(w)}</div>
                         ))}
                       </div>
                     )}
@@ -1987,7 +2076,7 @@ function LegalTraining() {
                             <div className="mt-2">
                               <div className="text-[10px] font-medium text-green-700 mb-0.5">Pontos Fortes:</div>
                               {secEval.strengths.map((s, i) => (
-                                <div key={i} className="text-[10px] text-green-600">• {s}</div>
+                                <div key={i} className="text-[10px] text-green-600">• {toText(s)}</div>
                               ))}
                             </div>
                           )}
@@ -1995,7 +2084,7 @@ function LegalTraining() {
                             <div className="mt-2">
                               <div className="text-[10px] font-medium text-red-700 mb-0.5">Pontos a Melhorar:</div>
                               {secEval.weaknesses.map((w, i) => (
-                                <div key={i} className="text-[10px] text-red-600">• {w}</div>
+                                <div key={i} className="text-[10px] text-red-600">• {toText(w)}</div>
                               ))}
                             </div>
                           )}
@@ -2003,7 +2092,7 @@ function LegalTraining() {
                             <div className="mt-2">
                               <div className="text-[10px] font-medium text-purple-700 mb-0.5">Dicas:</div>
                               {secEval.tips.map((t, i) => (
-                                <div key={i} className="text-[10px] text-purple-600">• {t}</div>
+                                <div key={i} className="text-[10px] text-purple-600">• {toText(t)}</div>
                               ))}
                             </div>
                           )}
@@ -2220,7 +2309,7 @@ function LegalTraining() {
                               <div className="mt-1">
                                 <div className="text-[8px] font-medium text-blue-700 mb-0.5">Ganhos Rápidos:</div>
                                 {secImprovementData.quick_wins.map((w, i) => (
-                                  <div key={i} className="text-[8px] text-blue-600">• {w}</div>
+                                  <div key={i} className="text-[8px] text-blue-600">• {toText(w)}</div>
                                 ))}
                               </div>
                             )}
@@ -3830,6 +3919,11 @@ class LegalTrainingErrorBoundary extends Component {
           <p className="text-sm text-muted-foreground mb-4">
             Ocorreu um erro ao renderizar o treinamento. Tente recarregar a página.
           </p>
+          {this.state.error?.message && (
+            <p className="text-[11px] text-muted-foreground mb-4 break-words">
+              Detalhe técnico: {String(this.state.error.message).slice(0, 300)}
+            </p>
+          )}
           <Button onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}>
             Recarregar Página
           </Button>
