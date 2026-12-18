@@ -654,6 +654,49 @@ function parseJsonResponse(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+// Garante que o caso chegue à tela sempre no mesmo formato (texto e listas de texto),
+// mesmo quando o modelo devolve objetos ou listas no lugar errado.
+function asText(v: any): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.map(asText).filter(Boolean).join("; ");
+  if (typeof v === "object") {
+    return Object.entries(v).map(([k, val]) => { const t = asText(val); return t ? `${k}: ${t}` : ""; }).filter(Boolean).join(" | ");
+  }
+  return String(v);
+}
+function asTextList(v: any): string[] {
+  if (v == null || v === "") return [];
+  return (Array.isArray(v) ? v : [v]).map(asText).filter(Boolean);
+}
+function normalizeCaseData(raw: any) {
+  const cd: any = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : { description: asText(raw) };
+  for (const k of ["title", "description", "parties", "question", "client_context"]) cd[k] = asText(cd[k]);
+  for (const k of ["key_issues", "applicable_laws", "hints"]) cd[k] = asTextList(cd[k]);
+  if (!cd.title) cd.title = "Caso simulado";
+  return cd;
+}
+function normalizeEvaluation(raw: any) {
+  const ev: any = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+  const rawCriteria = Array.isArray(ev.criteria)
+    ? ev.criteria
+    : ev.criteria && typeof ev.criteria === "object"
+      ? Object.entries(ev.criteria).map(([name, val]: [string, any]) => (val && typeof val === "object" ? { name, ...val } : { name, feedback: val }))
+      : [];
+  ev.criteria = rawCriteria.filter((c: any) => c && typeof c === "object").map((c: any) => ({
+    name: asText(c.name),
+    met: Boolean(c.met),
+    score: Number.isFinite(Number(c.score)) ? Number(c.score) : null,
+    max: Number.isFinite(Number(c.max)) ? Number(c.max) : null,
+    feedback: asText(c.feedback),
+  }));
+  ev.strengths = asTextList(ev.strengths);
+  ev.weaknesses = asTextList(ev.weaknesses);
+  if (ev.tips != null) ev.tips = asTextList(ev.tips);
+  return ev;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -699,7 +742,7 @@ Deno.serve(async (req: Request) => {
           const rawText = fallbackResult.data?.choices?.[0]?.message?.content || "";
           const parsed = parseJsonResponse(rawText);
           if (parsed) {
-            const case_data = parsed.case_data || parsed;
+            const case_data = normalizeCaseData(parsed.case_data || parsed);
             return new Response(JSON.stringify({ case_data, provider: fallbackResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
           }
         }
@@ -708,7 +751,7 @@ Deno.serve(async (req: Request) => {
       const rawText = caseResult.data?.choices?.[0]?.message?.content || "";
       const parsed = parseJsonResponse(rawText);
       if (parsed) {
-        const case_data = parsed.case_data || parsed;
+        const case_data = normalizeCaseData(parsed.case_data || parsed);
         return new Response(JSON.stringify({ case_data, provider: caseResult.provider }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ error: "Falha ao parsear resposta da IA", debug: rawText.slice(0, 500), provider: caseResult.provider }), { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -804,7 +847,24 @@ INSTRUÇÕES DE AVALIAÇÃO:
         temperature: 0.3, maxTokens: 1500,
       });
 
-      const [lawyerResult, evalResult] = await Promise.allSettled([lawyerPromise, evalPromise]);
+      const [lawyerResult, evalResult0] = await Promise.allSettled([lawyerPromise, evalPromise]);
+      let evalResult: any = evalResult0;
+      // As duas chamadas em paralelo podem estourar o limite por minuto do provedor.
+      // Se a avaliação falhar, tenta de novo sozinha, com o caso resumido.
+      if (!(evalResult.status === "fulfilled" && evalResult.value?.ok)) {
+        console.warn("[training-ai] evaluate falhou na 1ª tentativa, repetindo:", evalResult.status === "fulfilled" ? String(evalResult.value?.error || "").slice(0, 200) : String(evalResult.reason));
+        await new Promise((r) => setTimeout(r, 1500));
+        const compactContent = evalUserContent.length > 9000 ? evalUserContent.slice(0, 4500) + "\n\n[...]\n\n" + evalUserContent.slice(-4500) : evalUserContent;
+        try {
+          const retry = await aiChat({
+            messages: [{ role: "system", content: evalSystemPrompt }, { role: "user", content: compactContent }],
+            temperature: 0.3, maxTokens: 1200,
+          });
+          evalResult = { status: "fulfilled", value: retry };
+        } catch (e) {
+          evalResult = { status: "rejected", reason: e };
+        }
+      }
       _evalResult = evalResult;
 
       lawyerFeedback = "Análise não disponível.";
@@ -2565,7 +2625,7 @@ Seja breve e direta.`;
       } else {
         console.error("[training-ai] Evaluate LLM failed:", _evalResult?.status);
         return new Response(
-          JSON.stringify({ error: "Nenhum provider de IA disponível para avaliação", details: "Tente novamente" }),
+          JSON.stringify({ error: "Nenhum provider de IA disponível para avaliação", details: String((_evalResult?.status === "fulfilled" ? _evalResult.value?.error : _evalResult?.reason) || "Tente novamente").slice(0, 300) }),
           { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
@@ -2660,7 +2720,7 @@ NÃO ESCREVA A SENTENÇA FORA DO JSON.` },
     }
 
     if (action === "generate_case") {
-      const case_data = parsed.case_data || parsed;
+      const case_data = normalizeCaseData(parsed.case_data || parsed);
       console.log("[training-ai] Case generated via", aiResult.provider);
       return new Response(
         JSON.stringify({ case_data, provider: aiResult.provider }),
@@ -2669,9 +2729,9 @@ NÃO ESCREVA A SENTENÇA FORA DO JSON.` },
     }
 
     if (action === "evaluate") {
-      const evalScore = typeof parsed.score === "number" ? Math.min(100, Math.max(0, parsed.score)) : 50;
-      const evalData = parsed.evaluation || {};
-      const feedback = String(parsed.feedback || "Avaliação concluída.");
+      const evalScore = Number.isFinite(Number(parsed.score)) && parsed.score !== null && parsed.score !== "" ? Math.round(Math.min(100, Math.max(0, Number(parsed.score)))) : 50;
+      const evalData = normalizeEvaluation(parsed.evaluation || { criteria: parsed.criteria, strengths: parsed.strengths, weaknesses: parsed.weaknesses });
+      const feedback = asText(parsed.feedback) || "Avaliação concluída.";
       console.log("[training-ai] Evaluated via", aiResult.provider, "Score:", evalScore);
       return new Response(
         JSON.stringify({ score: evalScore, feedback: lawyerFeedback + "\n\n---\n\n" + feedback, evaluation: evalData, lawyer_feedback: lawyerFeedback, provider: aiResult.provider }),
