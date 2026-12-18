@@ -18,6 +18,11 @@ import { toast } from "sonner";
 import { CHAT_DEFAULT_PROMPT, loadChatConfig, saveChatConfig } from "@/kenia/storage/chatSecretary";
 import { jsPDF } from "jspdf";
 import { requestJudgeAction } from "../lib/judge-actions";
+import { buildTrainingRequest, normalizeCorrection, correctionResponseText } from "../lib/legal-training-request.mjs";
+
+const invokeTrainingAI = (name, options) => supabase.functions.invoke(name, {
+  ...options, body: buildTrainingRequest(options.body),
+});
 
 const STORAGE_KEY = "legal-training:state";
 
@@ -847,7 +852,7 @@ function LegalTraining() {
         toast.success(`Cenário de treinamento gerado: ${secStrategy.name}`);
         setSending(false);
         try {
-          const { data: secResp } = await supabase.functions.invoke("training-ai", {
+          const { data: secResp } = await invokeTrainingAI("training-ai", {
             body: {
               action: "simulate_whatsapp",
               mode: "secretary",
@@ -896,7 +901,7 @@ function LegalTraining() {
           toast.success(`Caso real carregado: ${selected.real_reference || selected.title}`);
           setSending(false);
           try {
-            const { data: refResp } = await supabase.functions.invoke("training-ai", {
+            const { data: refResp } = await invokeTrainingAI("training-ai", {
               body: { action: "generate_lawyer_response", mode, area: selected.area, case_data: session.case_data },
             });
             if (refResp?.response) {
@@ -929,7 +934,7 @@ function LegalTraining() {
       };
 
       // Gerar argumentação do advogado production como referência
-      const lawyerArgResult = await supabase.functions.invoke("training-ai", {
+      const lawyerArgResult = await invokeTrainingAI("training-ai", {
         body: {
           action: "generate_lawyer_response",
           mode,
@@ -1034,7 +1039,7 @@ function LegalTraining() {
         return;
       }
 
-      const { data, error } = await supabase.functions.invoke("training-ai", {
+      const { data, error } = await invokeTrainingAI("training-ai", {
         body: {
           action: "evaluate",
           mode,
@@ -1118,7 +1123,7 @@ function LegalTraining() {
         saveSessionToDb(finalSession);
         toast.success(`Auto-avaliação: ${data.score}/100`);
       } else {
-        const { data, error } = await supabase.functions.invoke("training-ai", {
+        const { data, error } = await invokeTrainingAI("training-ai", {
           body: {
             action: "evaluate",
             mode: session.mode,
@@ -1161,15 +1166,17 @@ function LegalTraining() {
   };
 
   const autoCorrect = async () => {
-    if (!currentSession || currentSession.score == null || correcting) return;
+    if (!currentSession || correcting || sending) return;
+    let lastUserMsg;
+    try { lastUserMsg = correctionResponseText(currentSession); }
+    catch (e) { toast.error(e.message); return; }
     setCorrecting(true);
     setImprovementData(null);
     try {
-      const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user")?.content || "";
-      const { data, error } = await supabase.functions.invoke("training-ai", {
+      const { data, error } = await invokeTrainingAI("training-ai", {
         body: {
           action: "evaluate_and_correct",
-          mode,
+          mode: currentSession.mode || mode,
           area: currentSession.area || area,
           case_data: currentSession.case_data,
           user_response: lastUserMsg,
@@ -1181,7 +1188,7 @@ function LegalTraining() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
-      setCorrectedData(data);
+      setCorrectedData(normalizeCorrection(data));
       setShowComparison(true);
       toast.success("Resposta corrigida com sucesso!");
     } catch (e) {
@@ -1197,7 +1204,7 @@ function LegalTraining() {
     setCorrectedData(null);
     try {
       const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user")?.content || "";
-      const { data, error } = await supabase.functions.invoke("training-ai", {
+      const { data, error } = await invokeTrainingAI("training-ai", {
         body: {
           action: "improve_argument",
           mode,
@@ -1318,7 +1325,7 @@ function LegalTraining() {
     setSimulating(true);
     setSimulationData(null);
     try {
-      const { data, error } = await supabase.functions.invoke("training-ai", {
+      const { data, error } = await invokeTrainingAI("training-ai", {
         body: {
           action: "simulate_whatsapp",
           mode,
@@ -1486,7 +1493,7 @@ function LegalTraining() {
           if (scenData?.error) throw new Error(scenData.error);
           const scenario = scenData?.strategy?.scenario || "";
           // 2. Gerar resposta da secretária
-          const { data: respData } = await supabase.functions.invoke("training-ai", {
+          const { data: respData } = await invokeTrainingAI("training-ai", {
             body: {
               mode: "secretary", area: "general",
               history: [{ role: "assistant", content: `CENÁRIO:\n${scenario}\n\nResponda como secretária jurídica.` }],
@@ -2002,7 +2009,7 @@ function LegalTraining() {
                     size="sm"
                     variant="outline"
                     onClick={autoCorrect}
-                    disabled={correcting}
+                    disabled={correcting || sending}
                     className="flex-1 text-xs h-9"
                   >
                     {correcting ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
@@ -2151,7 +2158,7 @@ function LegalTraining() {
                               setSecImprovementData(null);
                               try {
                                 const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user")?.content || "";
-                                const { data, error } = await supabase.functions.invoke("training-ai", {
+                                const { data, error } = await invokeTrainingAI("training-ai", {
                                   body: {
                                     action: "evaluate_and_correct",
                                     mode: currentSession.mode || "secretary",
@@ -2166,7 +2173,7 @@ function LegalTraining() {
                                 });
                                 if (error) throw error;
                                 if (data?.error) throw new Error(data.error);
-                                setSecCorrectedData(data);
+                                setSecCorrectedData(normalizeCorrection(data));
                                 toast.success("Resposta corrigida com sucesso!");
                               } catch (e) {
                                 toast.error("Erro na correção: " + (e?.message || e));
@@ -2190,7 +2197,7 @@ function LegalTraining() {
                               setSecImprovementData(null);
                               try {
                                 const lastUserMsg = [...currentSession.messages].reverse().find((m) => m.role === "user")?.content || "";
-                                const { data, error } = await supabase.functions.invoke("training-ai", {
+                                const { data, error } = await invokeTrainingAI("training-ai", {
                                   body: {
                                     action: "improve_argument",
                                     mode: currentSession.mode || "secretary",
@@ -3005,7 +3012,7 @@ function LegalTraining() {
                       </div>
                       {currentSession.evaluation?.criteria && <CriteriaList criteria={currentSession.evaluation.criteria} />}
                       <div className="mt-2 flex gap-2">
-                        <Button size="sm" variant="outline" onClick={autoCorrect} disabled={correcting} className="flex-1 text-[10px] h-7">
+                        <Button size="sm" variant="outline" onClick={autoCorrect} disabled={correcting || sending} className="flex-1 text-[10px] h-7">
                           {correcting ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />}
                           Corrigir Resposta
                         </Button>
