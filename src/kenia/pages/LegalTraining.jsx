@@ -9,7 +9,7 @@ import { ScrollArea } from "@/kenia/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/kenia/components/ui/tabs";
 import {
   Send, Loader2, GraduationCap, Scale, MessageSquare,
-  Trophy, Target, BookOpen, RefreshCw, ChevronDown, ChevronUp, Star,
+  Trophy, Target, BookOpen, RefreshCw, ChevronLeft, ChevronDown, ChevronUp, Star,
   Sparkles, Lightbulb, CheckCircle2, ArrowRight, Phone, Users,
   Copy, Printer, FileDown, Zap, Edit3, Wand2, Brain, Gavel,
   StickyNote, Plus, Trash2, Palette, Minimize2, Maximize2
