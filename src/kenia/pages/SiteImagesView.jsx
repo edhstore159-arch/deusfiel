@@ -9,8 +9,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/kenia/compon
 import { Image, Download, ClipboardCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-// Importa dinamicamente todas as imagens da pasta
-const imageModules = import.meta.glob("/images/kenia-garcia/*", { eager: true, import: "default" });
+// Arquivos públicos são servidos por URL, não importados como módulos.
+const imageModules = Object.fromEntries(
+  ["logo-kg.png", "dra-kenia-enhanced.jpg", "dra-kenia-about.jpg"].map((file) => {
+    const url = `${import.meta.env.BASE_URL}images/kenia-garcia/${file}`;
+    return [url, url];
+  })
+);
 
 const CATEGORY_MAP = {
   "logo": { category: "branding", label: "Marca", icon: "🎨", bg: "bg-gold-100", text: "text-gold-700", border: "border-gold-200" },
