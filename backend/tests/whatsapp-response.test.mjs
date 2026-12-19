@@ -220,3 +220,49 @@ test('lawyer mode keeps its specialist prompt but uses the multimodel provider',
   assert.match(request.system, /Orientação jurídica especializada/);
   assert.equal(sent[0].meta.source, 'multimodelo');
 });
+
+function officeInfoRuntime() {
+  const context = vm.createContext({});
+  vm.runInContext(source.slice(source.indexOf('function userAskedOfficeInfo('), source.indexOf('function buildOfficeInfoReply(')), context);
+  return context;
+}
+
+test('legal questions about family or inventory are not replaced by office information', async () => {
+  const office = officeInfoRuntime();
+  assert.equal(office.userAskedOfficeInfo('Como funciona um inventário depois que meu pai morre?'), false);
+  assert.equal(office.userAskedOfficeInfo('Tenho uma dúvida sobre direito de família'), false);
+  assert.equal(office.userAskedOfficeInfo('Quais áreas o escritório atende?'), true);
+  assert.equal(office.userAskedOfficeInfo('Qual é o WhatsApp da Dra. Kênia?'), true);
+
+  let request;
+  const { context, sent } = runtime({
+    requestCloudSecretary: async data => { request = data; return { ok: true, reply: 'Inventário é o processo de partilha dos bens deixados pelo falecido.', provider: 'multimodelo' }; },
+  });
+  await context.autoReply(incoming.jid, 'O que é inventário?', incoming.name);
+  assert.equal(request.messages.at(-1).content, 'O que é inventário?');
+  assert.match(sent[0].reply, /partilha dos bens/);
+});
+
+test('first substantive question does not receive only the greeting when providers fail', () => {
+  const context = vm.createContext({
+    aiHistory: new Map(), userAskedTemporalInfo: () => false, userAskedOfficeInfo: () => false,
+    isThanksMessage: () => false, isHandoffRequest: () => false,
+    buildTemporalAnswer: () => '', buildOfficeInfoReply: () => '', buildThanksReply: () => '', buildHandoffReply: () => '',
+    OFFICIAL_GREETING: 'Olá! Sou a secretária da Dra. Kênia Garcia. Como posso ajudar?',
+  });
+  vm.runInContext(source.slice(source.indexOf('function buildLocalLegalReply('), source.indexOf('function queueAutoReply(')), context);
+  const reply = context.buildLocalLegalReply(incoming.jid, 'O que é inventário?', 'Ana');
+  assert.notEqual(reply, context.OFFICIAL_GREETING);
+  assert.match(reply, /família|inventário/i);
+});
+
+test('a greeting still receives the official greeting when providers fail', () => {
+  const context = vm.createContext({
+    aiHistory: new Map(), userAskedTemporalInfo: () => false, userAskedOfficeInfo: () => false,
+    isThanksMessage: () => false, isHandoffRequest: () => false,
+    buildTemporalAnswer: () => '', buildOfficeInfoReply: () => '', buildThanksReply: () => '', buildHandoffReply: () => '',
+    OFFICIAL_GREETING: 'Olá! Sou a secretária da Dra. Kênia Garcia. Como posso ajudar?',
+  });
+  vm.runInContext(source.slice(source.indexOf('function buildLocalLegalReply('), source.indexOf('function queueAutoReply(')), context);
+  assert.equal(context.buildLocalLegalReply(incoming.jid, 'Olá', 'Ana'), context.OFFICIAL_GREETING);
+});
