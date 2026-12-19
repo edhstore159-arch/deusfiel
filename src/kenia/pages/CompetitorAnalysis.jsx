@@ -50,8 +50,8 @@ const writeAnalysis = (obj) => {
 };
 
 export default function CompetitorAnalysis() {
-  const [competitors, setCompetitors] = useState([]);
-  const [analysis, setAnalysis] = useState({});
+  const [competitors, setCompetitors] = useState(readCompetitors);
+  const [analysis, setAnalysis] = useState(readAnalysis);
   const [loading, setLoading] = useState(null);
   const [formHandle, setFormHandle] = useState("");
   const [formName, setFormName] = useState("");
@@ -73,11 +73,6 @@ export default function CompetitorAnalysis() {
     if (value) toast.success("Instagram conectado no modo fácil!");
     else toast.info("Sessão do Instagram removida.");
   };
-
-  useEffect(() => {
-    setCompetitors(readCompetitors());
-    setAnalysis(readAnalysis());
-  }, []);
 
   useEffect(() => { writeCompetitors(competitors); }, [competitors]);
   useEffect(() => { writeAnalysis(analysis); }, [analysis]);
