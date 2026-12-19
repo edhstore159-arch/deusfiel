@@ -337,8 +337,8 @@ const getStageProgress = (process) => {
 };
 
 export default function Dstboard() {
-  const [processes, setProcesses] = useState([]);
-  const [activeProcess, setActiveProcess] = useState(null);
+  const [processes, setProcesses] = useState(readProcesses);
+  const [activeProcess, setActiveProcess] = useState(() => processes[0]?.id ?? null);
   const [view, setView] = useState("checklist");
   const [open, setOpen] = useState(false);
   const [expandedCats, setExpandedCats] = useState({});
@@ -372,11 +372,6 @@ export default function Dstboard() {
   }, []);
 
   useEffect(() => {
-    const loaded = readProcesses();
-    setProcesses(loaded);
-    if (loaded.length > 0 && !activeProcess) {
-      setActiveProcess(loaded[0].id);
-    }
     readAgents().then(setAgents);
   }, []);
 
@@ -407,6 +402,11 @@ export default function Dstboard() {
 
   useEffect(() => {
     writeProcesses(processes);
+    setActiveProcess((current) =>
+      processes.some((process) => process.id === current)
+        ? current
+        : processes[0]?.id ?? null
+    );
   }, [processes]);
 
   useEffect(() => {
@@ -581,7 +581,7 @@ export default function Dstboard() {
             {processes.length} processo(s) · checklist + pipeline integrados
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
           <Button
             variant="outline"
             size="sm"
@@ -595,11 +595,12 @@ export default function Dstboard() {
           >
             <RefreshCcw className="w-3.5 h-3.5" /> Atualizar
           </Button>
-          <div className="flex bg-nude-100 rounded-md p-0.5 overflow-x-auto">
+          <nav aria-label="Seções do painel" className="order-last grid grid-cols-2 min-[380px]:grid-cols-3 gap-2 w-full rounded-xl bg-nude-100 p-2 sm:flex sm:flex-wrap sm:w-auto">
             <button
               onClick={() => setView("checklist")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "checklist" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "checklist"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "checklist" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-checklist"
             >
@@ -608,8 +609,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("pipeline")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "pipeline" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "pipeline"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "pipeline" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-pipeline"
             >
@@ -618,8 +620,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("competitors")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "competitors" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "competitors"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "competitors" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-competitors"
             >
@@ -628,8 +631,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("agents")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "agents" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "agents"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "agents" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-agents"
             >
@@ -638,8 +642,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("lawyers")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "lawyers" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "lawyers"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "lawyers" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-lawyers"
             >
@@ -648,8 +653,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("analises")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "analises" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "analises"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "analises" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-analises"
             >
@@ -658,8 +664,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("criativos")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "criativos" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "criativos"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "criativos" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-criativos"
             >
@@ -668,8 +675,9 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("engenharia-reversa")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "engenharia-reversa" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "engenharia-reversa"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "engenharia-reversa" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-engenharia-reversa"
             >
@@ -678,15 +686,16 @@ export default function Dstboard() {
             </button>
             <button
               onClick={() => setView("imagens-site")}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                view === "imagens-site" ? "bg-white text-nude-900 shadow-sm" : "text-nude-500 hover:text-nude-700"
+              aria-pressed={view === "imagens-site"}
+              className={`min-h-[48px] px-3 py-2 text-sm font-semibold rounded-lg transition-all whitespace-normal leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-600 ${
+                view === "imagens-site" ? "bg-nude-900 text-white shadow-sm" : "bg-white text-nude-700 hover:bg-nude-50"
               }`}
               data-testid="view-imagens-site"
             >
               <Image className="w-3.5 h-3.5 mr-1.5 inline" />
               Imagens do Site
             </button>
-          </div>
+          </nav>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button className="bg-nude-900 hover:bg-nude-800" data-testid="new-process-btn">
@@ -753,7 +762,7 @@ export default function Dstboard() {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
         {view === "checklist" ? (
           <ChecklistView
             processes={processes}
