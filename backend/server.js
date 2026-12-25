@@ -397,7 +397,16 @@ const OFFICIAL_GREETING = "Olá! Sou a secretária da Dra. Kênia Garcia. Como p
 const logger = pino({ level: "warn" });
 
 const app = express();
+
+// Painel compilado (copiado pelo Dockerfile). Vem antes do CORS: os arquivos sao publicos.
+const PAINEL_DIR = new URL("./painel", import.meta.url).pathname;
+app.use(express.static(PAINEL_DIR));
+// Rotas do painel (React Router) devolvem o index.html; API e demais rotas seguem adiante.
+app.get(/^\/(app|login|consulta|reset-password|trust)(\/.*)?$/, (_req, res, next) =>
+  res.sendFile(`${PAINEL_DIR}/index.html`, (err) => err && next()));
 const ALLOWED_ORIGINS = [
+  "https://deusfiel-production.up.railway.app",
+  "https://deusfiel-production-84b8e5da.up.railway.app",
   "https://deusfiel.onrender.com",
   "https://deusfieloficial.onrender.com",
   "https://deusfielbak.onrender.com",
