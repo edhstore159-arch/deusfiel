@@ -17,9 +17,7 @@ __MACOSX
 .idea
 .vscode
 README.md
-supabase
 frontend
-src
 baileys-service
 .refs
 local-agent

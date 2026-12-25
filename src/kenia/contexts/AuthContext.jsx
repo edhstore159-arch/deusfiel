@@ -25,15 +25,6 @@ function buildMongoUser(u) {
   };
 }
 
-const DEMO_USERS = [
-  { email: "admin@kenia-garcia.com.br", password: "Kenia@Admin2026", id: "demo-admin", name: "Dr. Demo", oab: "000000/SP" },
-  { email: "demo@kenia-garcia.com.br", password: "demo123", id: "demo-2", name: "Dr. Demo", oab: "000000/SP" },
-];
-
-function findDemoUser(email, password) {
-  return DEMO_USERS.find((u) => u.email === email && u.password === password);
-}
-
 function isNetworkError(err) {
   const msg = String(err?.message || err || "").toLowerCase();
   return (
@@ -75,8 +66,13 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const provider = localStorage.getItem("auth_provider");
-    if (provider === "mongodb" || provider === "demo") {
+    let provider = localStorage.getItem("auth_provider");
+    // Sessões do antigo modo demonstração deixam de valer.
+    if (provider === "demo") {
+      ["auth_provider", "lf_user", "lf_token"].forEach((k) => localStorage.removeItem(k));
+      provider = null;
+    }
+    if (provider === "mongodb") {
       const token = localStorage.getItem("lf_token");
       const stored = localStorage.getItem("lf_user");
       if (token && stored) {
@@ -146,16 +142,6 @@ export function AuthProvider({ children }) {
         setLoading(false);
         return built;
       } catch (mongoErr) {
-        // 3) Último recurso: modo demo local com credenciais pré-configuradas
-        const demo = findDemoUser(email, password);
-        if (demo) {
-          localStorage.setItem("auth_provider", "demo");
-          localStorage.setItem("lf_user", JSON.stringify(demo));
-          const built = buildMongoUser(demo);
-          setUser(built);
-          setLoading(false);
-          return built;
-        }
         throw supabaseErr;
       }
     }
@@ -212,16 +198,6 @@ export function AuthProvider({ children }) {
         setLoading(false);
         return built;
       } catch (mongoErr) {
-        // 3) Último recurso: modo demo local com credenciais pré-configuradas
-        const demo = findDemoUser(email, password);
-        if (demo) {
-          localStorage.setItem("auth_provider", "demo");
-          localStorage.setItem("lf_user", JSON.stringify(demo));
-          const built = buildMongoUser(demo);
-          setUser(built);
-          setLoading(false);
-          return built;
-        }
         throw supabaseErr;
       }
     }
