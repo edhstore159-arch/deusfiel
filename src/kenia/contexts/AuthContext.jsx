@@ -198,16 +198,6 @@ export function AuthProvider({ children }) {
         setLoading(false);
         return built;
       } catch (mongoErr) {
-        // 3) Último recurso: modo demo local com credenciais pré-configuradas
-        const demo = findDemoUser(email, password);
-        if (demo) {
-          localStorage.setItem("auth_provider", "demo");
-          localStorage.setItem("lf_user", JSON.stringify(demo));
-          const built = buildMongoUser(demo);
-          setUser(built);
-          setLoading(false);
-          return built;
-        }
         throw supabaseErr;
       }
     }
